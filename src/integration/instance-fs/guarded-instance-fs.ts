@@ -235,7 +235,16 @@ export class GuardedInstanceFs implements InstanceFs {
   }
 
   async hashFile(instanceDir: string, relPath: string): Promise<string | null> {
-    return sha256File(await instancePath(instanceDir, relPath));
+    let target: string;
+    try {
+      target = await instancePath(instanceDir, relPath);
+    } catch (error) {
+      // A parent component is a regular file (Linux/macOS report ENOTDIR while Windows reports
+      // ENOENT): nothing can exist at this path, so it is absent — the same answer on every OS.
+      if (errorCode(error) === 'ENOTDIR') return null;
+      throw error;
+    }
+    return sha256File(target);
   }
 
   async listFiles(instanceDir: string, relDir?: string): Promise<string[]> {

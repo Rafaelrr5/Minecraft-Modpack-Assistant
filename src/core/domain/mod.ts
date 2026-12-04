@@ -92,4 +92,35 @@ export interface ModFile {
   readonly datePublished?: string;
   /** The version's changelog text, when the catalog provides one (spec 0013, DOMAIN-KNOWLEDGE §3.1). */
   readonly changelog?: string;
+  /**
+   * The author's stability label for this build, when the catalog provides one. Absent means the
+   * catalog did not say; resolution then treats the file like a release (spec 0006 FR-11).
+   */
+  readonly releaseChannel?: ReleaseChannel;
+}
+
+/** A catalog's stability label for a build: stable, or a pre-release the author flagged. */
+export type ReleaseChannel = 'release' | 'beta' | 'alpha';
+
+/** Lower is more stable. An unlabelled file ranks as a release: the catalog did not say. */
+const CHANNEL_RANK: Record<ReleaseChannel, number> = { release: 0, beta: 1, alpha: 2 };
+
+/** True when the catalog labels this build a pre-release (beta or alpha). */
+export function isPreRelease(file: ModFile): boolean {
+  return file.releaseChannel === 'beta' || file.releaseChannel === 'alpha';
+}
+
+/**
+ * From files already ordered newest-first, pick the newest **release**; only when there is none,
+ * the newest beta, then the newest alpha (spec 0006 FR-11). `undefined` for an empty list.
+ */
+export function preferRelease(newestFirst: readonly ModFile[]): ModFile | undefined {
+  let best: ModFile | undefined;
+  for (const file of newestFirst) {
+    const rank = file.releaseChannel === undefined ? 0 : CHANNEL_RANK[file.releaseChannel];
+    const bestRank =
+      best === undefined ? Infinity : best.releaseChannel === undefined ? 0 : CHANNEL_RANK[best.releaseChannel];
+    if (rank < bestRank) best = file;
+  }
+  return best;
 }

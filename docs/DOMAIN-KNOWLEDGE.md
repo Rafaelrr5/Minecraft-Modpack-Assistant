@@ -148,6 +148,10 @@ APIs through a **provider-agnostic abstraction**
     are what **update tracking** (spec `0013`) and **version migration** (spec `0014`) run on:
     map an installed jar to its catalog version, find the newest compatible one, show what
     changed, and re-check a new Minecraft/loader target.
+  - Each version carries **`version_type`**, the author's release channel: `release` | `beta` |
+    `alpha` (<https://docs.modrinth.com/api/operations/getversion/>). Resolution pins the newest
+    compatible `release` and falls back to pre-releases only when none exists (spec `0006`
+    FR-11); the version list itself is not filtered by channel. [S8]
 - **Project-level side metadata:** a v2 **project** (not a version) carries **`client_side`**
   and **`server_side`**, each one of `required` | `optional` | `unsupported` | `unknown`. Side
   from these legacy fields is therefore a *project* attribute; this adapter obtains it from the

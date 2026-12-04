@@ -26,7 +26,25 @@ import { type UpdatesOptions, runUpdatesCli } from './commands/updates.ts';
 import { type MigrateOptions, runMigrateCli } from './commands/migrate.ts';
 import { parseAssistantArgs, runAssistantCli } from './commands/assistant.ts';
 
+/**
+ * Run one CLI invocation. A mistyped or misplaced option is a usage error with a plain message and
+ * exit code 2, never a stack trace.
+ */
 export async function run(argv: readonly string[]): Promise<number> {
+  try {
+    return await runCommand(argv);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS_')) {
+      const message = error instanceof Error ? error.message.split('. ')[0] : String(error);
+      process.stderr.write(`mpa ${argv[0] ?? ''}: ${message}. Run \`mpa help\` to see each command's options.\n`);
+      return 2;
+    }
+    throw error;
+  }
+}
+
+async function runCommand(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
 
   if (command === undefined || command === 'help' || command === '--help' || command === '-h') {
@@ -688,7 +706,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exitCode = code;
     })
     .catch((error: unknown) => {
-      process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+      // Users get the message; the stack only when asked for (MPA_DEBUG=1).
+      const detail =
+        error instanceof Error ? (process.env.MPA_DEBUG ? (error.stack ?? error.message) : error.message) : String(error);
+      process.stderr.write(`${detail}\n`);
       process.exitCode = 1;
     });
 }

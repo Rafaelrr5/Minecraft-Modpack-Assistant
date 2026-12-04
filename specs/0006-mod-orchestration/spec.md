@@ -89,6 +89,13 @@ Both audiences (Constitution
 - **FR-10** — Migration MUST resolve a loader for the new Minecraft/family target or accept
   an explicit target pin, rather than reusing a potentially incompatible source version.
   Mod-only updates and build MUST preserve the established pin.
+- **FR-11** — *(added 2026-12-04, bug fix)* Among compatible files, resolution MUST pin the newest
+  **release**; a beta only when the project has no compatible release, then an alpha. A file the
+  catalog does not label counts as a release. Evidence: a live resolve of `sodium` for Fabric
+  1.21.1 pinned `mc1.21.1-0.8.14-beta.3-fabric` while `mc1.21.1-0.8.13-fabric` (release) was
+  available. Scenarios: WHEN the newest compatible file is a beta and an older release exists
+  THEN the release is pinned; WHEN only betas are compatible THEN the newest beta is pinned
+  (`src/core/orchestration/compatibility.test.ts`).
 
 Additional acceptance: test all four families; metadata failure/invalid payload/unsupported
 target produce no pin; explicit pins survive unchanged; parse-back confirms identical versions
@@ -151,9 +158,8 @@ automatic beginner resolution and explicit expert input; P9 adds no general depe
 
 ## 10. Open questions
 
-- **Version selection policy** when several files compatible — *default for v1:* newest
-  compatible version provider returns (provider yields newest-first), pinned; revisit if users
-  need "stable-only" pinning.
+- ~~**Version selection policy** when several files compatible~~ — resolved by FR-11 (newest
+  compatible release first, pre-releases only as a fallback).
 - **Recommendation quality/sizing** — *default for v1:* small theme-seeded search set; richer
   composition (gap-filling companions, curated bundles) deferred to later increment.
 

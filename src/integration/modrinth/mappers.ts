@@ -3,7 +3,14 @@
  * upstream schema change only touches this file (and is caught by the contract tests).
  */
 import { isLoaderFamily } from '../../core/domain/loader.ts';
-import type { Dependency, DependencyKind, Mod, ModFile, Side } from '../../core/domain/mod.ts';
+import type {
+  Dependency,
+  DependencyKind,
+  Mod,
+  ModFile,
+  ReleaseChannel,
+  Side,
+} from '../../core/domain/mod.ts';
 import type {
   ModrinthDependency,
   ModrinthProject,
@@ -108,5 +115,10 @@ export function mapVersionToModFile(version: ModrinthVersion, project?: Modrinth
     downloadUrl: file.url,
     ...(version.date_published ? { datePublished: version.date_published } : {}),
     ...(version.changelog ? { changelog: version.changelog } : {}),
+    ...(isReleaseChannel(version.version_type) ? { releaseChannel: version.version_type } : {}),
   };
+}
+
+function isReleaseChannel(value: unknown): value is ReleaseChannel {
+  return value === 'release' || value === 'beta' || value === 'alpha';
 }

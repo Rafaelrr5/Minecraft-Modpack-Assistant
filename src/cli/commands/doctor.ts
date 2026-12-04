@@ -1,17 +1,14 @@
 /**
  * The `doctor` command — a strictly **read-only** environment check (spec 0003 FR-5/AC-3).
  *
- * It reports Node.js, Java (best-effort probe), and whether a Minecraft instance is present.
+ * It reports Node.js, every Java the launcher can use, and whether a Minecraft instance is present.
  * Instance detection goes through the {@link InstanceFs} port (read-only). The report can be
  * rendered as plain text (beginner) or JSON (expert) — Constitution P8.
  */
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
+import type { JdkInfo } from '../../core/ports/game-launcher.ts';
 import type { InstanceFs } from '../../core/ports/instance-fs.ts';
 import { GuardedInstanceFs } from '../../integration/instance-fs/guarded-instance-fs.ts';
-
-const execFileAsync = promisify(execFile);
+import { createGameLauncher } from '../../integration/launcher/index.ts';
 
 export type CheckStatus = 'pass' | 'warn' | 'fail';
 
@@ -31,6 +28,8 @@ export interface RunDoctorOptions {
   readonly instancePath?: string;
   /** Injectable for tests; defaults to the guarded, read-only implementation. */
   readonly instanceFs?: InstanceFs;
+  /** Injectable for tests; defaults to the launcher's own JDK discovery (spec 0019). */
+  readonly discoverJdks?: () => Promise<readonly JdkInfo[]>;
 }
 
 function checkNode(): DoctorCheck {
@@ -41,33 +40,29 @@ function checkNode(): DoctorCheck {
     : { name: 'Node.js', status: 'warn', detail: `v${version} (the assistant targets Node >= 22.18)` };
 }
 
-async function checkJava(): Promise<DoctorCheck> {
+/**
+ * Java check — uses the **same** JDK discovery as `launch` (JAVA_HOME, MPA_JDKS, PATH; spec 0019), so
+ * doctor and launch can never disagree about which Java the machine has. Read-only probe.
+ */
+async function checkJava(discover: () => Promise<readonly JdkInfo[]>): Promise<DoctorCheck> {
+  let found: readonly JdkInfo[];
   try {
-    // `java -version` prints to stderr; it is a read-only probe.
-    const { stdout, stderr } = await execFileAsync('java', ['-version'], { timeout: 5000 });
-    const output = (stderr || stdout || '').toString();
-    const firstLine = output.split('\n')[0]?.trim() ?? 'unknown';
-    const match = /version "(\d+)(?:\.(\d+))?/.exec(output);
-    let major: number | undefined;
-    if (match) {
-      const first = Number(match[1]);
-      major = first === 1 && match[2] ? Number(match[2]) : first;
-      if (!Number.isFinite(major)) major = undefined;
-    }
-    return {
-      name: 'Java',
-      status: 'pass',
-      detail: `detected: ${firstLine}${major !== undefined ? ` (major ${major})` : ''}`,
-    };
+    found = await discover();
   } catch {
+    found = [];
+  }
+  if (found.length === 0) {
     return {
       name: 'Java',
       status: 'warn',
       detail:
-        'Java not detected on PATH. Minecraft needs a JRE; the required major version ' +
-        'depends on the Minecraft version (DOMAIN-KNOWLEDGE §2).',
+        'no Java found in JAVA_HOME, MPA_JDKS or PATH. Minecraft needs one whose major version ' +
+        'depends on the Minecraft version (DOMAIN-KNOWLEDGE §2); Prism Launcher can download the ' +
+        'right one for you (see `mpa launchable`).',
     };
   }
+  const listed = found.map((jdk) => `Java ${jdk.majorVersion} (${jdk.source}: ${jdk.javaPath})`).join(', ');
+  return { name: 'Java', status: 'pass', detail: `found ${listed}` };
 }
 
 async function checkInstance(
@@ -102,7 +97,7 @@ export async function runDoctor(options: RunDoctorOptions = {}): Promise<DoctorR
   const instanceFs = options.instanceFs ?? new GuardedInstanceFs();
   const checks: DoctorCheck[] = [
     checkNode(),
-    await checkJava(),
+    await checkJava(options.discoverJdks ?? (() => createGameLauncher().discoverJdks())),
     await checkInstance(options.instancePath, instanceFs),
   ];
   return { checks, readOnly: true };

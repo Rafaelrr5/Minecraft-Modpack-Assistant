@@ -6,6 +6,7 @@ import * as path from 'node:path';
 
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { runHistory, runUndo } from './history.ts';
+import { run } from '../main.ts';
 
 async function packWithOneChange(): Promise<{ dir: string; fs: GuardedInstanceFs }> {
   const dir = await mkdtemp(path.join(tmpdir(), 'mpa-cli-hist-'));
@@ -58,4 +59,24 @@ test('undo refuses (exit 1) when files were edited since, and --force overrides'
   assert.equal(await readFile(path.join(dir, 'options.txt'), 'utf8'), 'edited by me');
   assert.equal(await runUndo({ instancePath: dir, apply: true, force: true }, fs, () => undefined), 0);
   assert.equal(await readFile(path.join(dir, 'options.txt'), 'utf8'), 'before');
+});
+
+test('main: history/undo need --instance (exit 2) and an unknown option is a plain usage error', async () => {
+  const errors: string[] = [];
+  const original = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string) => {
+    errors.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    assert.equal(await run(['history']), 2);
+    assert.equal(await run(['undo']), 2);
+    assert.equal(await run(['install', '--loader', 'fabric']), 2);
+  } finally {
+    process.stderr.write = original;
+  }
+  const text = errors.join('');
+  assert.match(text, /history: --instance <dir> is required/);
+  assert.match(text, /mpa install: Unknown option '--loader'.*mpa help/);
+  assert.doesNotMatch(text, /at checkOptionUsage/, 'no stack trace for a usage error');
 });

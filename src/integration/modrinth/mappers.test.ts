@@ -123,3 +123,10 @@ test('AC-7: mapVersionToModFile never defaults side to both', () => {
     'both',
   );
 });
+
+test('spec 0006 FR-11: version_type maps to releaseChannel; unknown or missing is omitted', () => {
+  assert.equal(mapVersionToModFile(version({ version_type: 'beta' })).releaseChannel, 'beta');
+  assert.equal(mapVersionToModFile(version({ version_type: 'release' })).releaseChannel, 'release');
+  assert.equal(mapVersionToModFile(version({ version_type: 'nightly' })).releaseChannel, undefined);
+  assert.equal(mapVersionToModFile(version()).releaseChannel, undefined);
+});

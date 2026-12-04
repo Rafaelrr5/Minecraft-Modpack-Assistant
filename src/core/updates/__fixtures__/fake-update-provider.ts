@@ -11,6 +11,7 @@ import type {
   ModFile,
   PackState,
   PackStateMod,
+  ReleaseChannel,
   Side,
 } from '../../domain/index.ts';
 import { parseMinecraftVersion } from '../../domain/index.ts';
@@ -27,6 +28,7 @@ export interface FakeVersionDef {
   readonly side?: Side;
   readonly sha1?: string;
   readonly sha512?: string;
+  readonly releaseChannel?: ReleaseChannel;
 }
 
 export interface FakeProjectDef {
@@ -58,6 +60,7 @@ function fileOf(projectId: string, name: string, v: FakeVersionDef): ModFile {
     downloadUrl: `https://example.invalid/${v.versionId}.jar`,
     ...(v.datePublished !== undefined ? { datePublished: v.datePublished } : {}),
     ...(v.changelog !== undefined ? { changelog: v.changelog } : {}),
+    ...(v.releaseChannel !== undefined ? { releaseChannel: v.releaseChannel } : {}),
   };
 }
 

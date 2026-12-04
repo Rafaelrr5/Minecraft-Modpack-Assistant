@@ -7,7 +7,13 @@
  * Deterministic given fixed provider responses: versions are ordered by `datePublished` (then
  * `versionId`) so "newest" is stable even if the provider's order is not.
  */
-import type { ModFile, PackState, PackStateMod } from '../domain/index.ts';
+import {
+  type ModFile,
+  type PackState,
+  type PackStateMod,
+  isPreRelease,
+  preferRelease,
+} from '../domain/index.ts';
 import type { HashAlgorithm, Logger, ModSourceProvider } from '../ports/index.ts';
 import type { ModUpdate, UpdateCandidate, UpdateStatus, UpdateTarget } from './types.ts';
 
@@ -95,7 +101,13 @@ async function checkOne(
     }
   }
 
-  const candidate = toCandidate(latest);
+  // Spec 0006 FR-11 applied to updates: a pack on a release is offered the newest release, never a
+  // newer beta; a mod the user already runs as a pre-release is offered the newest build of any
+  // channel (otherwise "update" would mean a downgrade).
+  const currentFile =
+    currentVersionId !== undefined ? sorted.find((v) => v.versionId === currentVersionId) : undefined;
+  const pick = currentFile !== undefined && isPreRelease(currentFile) ? latest : (preferRelease(sorted) ?? latest);
+  const candidate = toCandidate(pick);
   const current =
     currentVersionId !== undefined || currentVersionNumber !== undefined
       ? {
@@ -109,7 +121,7 @@ async function checkOne(
   if (currentVersionId === undefined) {
     status = 'unidentified';
     note = 'installed file not matched to a catalog version (unknown hash)';
-  } else if (latest.versionId !== currentVersionId) {
+  } else if (pick.versionId !== currentVersionId) {
     status = 'update-available';
   } else {
     status = 'up-to-date';

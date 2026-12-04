@@ -36,3 +36,26 @@ test('renderDoctor emits human text and valid JSON', async () => {
   const json = renderDoctor(report, { json: true });
   assert.doesNotThrow(() => JSON.parse(json));
 });
+test('doctor lists every Java the launcher can use, not just the one on PATH', async () => {
+  const report = await runDoctor({
+    instancePath: path.join(tmpdir(), `nope-${Date.now()}`),
+    discoverJdks: async () => [
+      { majorVersion: 21, javaPath: 'C:/jdk-21/bin/java.exe', source: 'JAVA_HOME' },
+      { majorVersion: 8, javaPath: 'java', source: 'PATH' },
+    ],
+  });
+  const java = report.checks.find((c) => c.name === 'Java');
+  assert.equal(java?.status, 'pass');
+  assert.match(java?.detail ?? '', /Java 21 \(JAVA_HOME/);
+  assert.match(java?.detail ?? '', /Java 8 \(PATH/);
+});
+
+test('doctor warns with a way forward when no Java is found', async () => {
+  const report = await runDoctor({
+    instancePath: path.join(tmpdir(), `nope-${Date.now()}`),
+    discoverJdks: async () => [],
+  });
+  const java = report.checks.find((c) => c.name === 'Java');
+  assert.equal(java?.status, 'warn');
+  assert.match(java?.detail ?? '', /Prism Launcher can download/);
+});

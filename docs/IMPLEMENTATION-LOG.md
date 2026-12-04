@@ -145,3 +145,27 @@ Phase 0 — toolchain, core domain model, Modrinth provider,
   and the report states plainly what the handoff does **not** do. Whole-instance/world
   backups, uploading/publishing, **hosted/sandboxed launch runners + full client bootstrap
   (assets/auth)**, and **Phase 8 (Productization / SaaS)** are next.
+
+## 2026-12-04 — Spec 0028 (change history & undo) + release-channel and doctor fixes
+
+- **Scope decision:** [ADR 0010](./decisions/0010-built-in-scope-pack-safety.md) — only what keeps a
+  pack safe is built in; account/game/Java belong to the launcher (ADR 0009); third-party mods are
+  fetched on demand from their source; cosmetics/voice/HUD/hosting are out. Licences checked:
+  HeadlessMC and packwiz MIT (reusable); Prism and emendator GPL-3.0 and Crash Assistant "all rights
+  reserved" (ideas only, never code).
+- **Spec [`0028`](../specs/0028-change-history-undo/spec.md) (done):** the guarded seam now records
+  `.mpa-backups/<id>/.mpa-change.json` for every confirmed apply (label, per-file before/after SHA-256,
+  created folders; exclusive id claim; atomic temp+rename replaces; `applying` → `applied`). The
+  `history` core (`src/core/history/`) lists entries and plans an undo as an ordinary guarded plan
+  (`copy` from the hash-checked backup, `delete`, `remove-dir`), refusing on drift unless forced and on
+  any missing/tampered copy. CLI `history` / `undo`; desktop History & undo screen. Live run (Modrinth,
+  Fabric 1.21.1): build (6 files) → install (3 jars) → undo install → undo build refused on an edited
+  `pack.toml` → `--force` → instance back to empty; evidence in
+  [`specs/0028-change-history-undo/evidencias/`](../specs/0028-change-history-undo/evidencias/).
+- **Fix — release channel (spec 0006 FR-11):** resolution, updates and migration pin the newest
+  **release**; betas/alphas only as fallback (a user already on a pre-release is still offered newer
+  pre-releases). Before: `sodium` for Fabric 1.21.1 resolved to `0.8.14-beta.3` with `0.8.13` released.
+- **Fix — doctor Java:** doctor now uses the launcher's own JDK discovery (JAVA_HOME, MPA_JDKS, PATH)
+  and lists every Java found; before it probed only PATH and reported Java 8 while `launch` used 21.
+- **Fix — CLI usage errors:** a mistyped option prints one plain line and exits 2 (no stack trace);
+  unexpected errors print the message only (`MPA_DEBUG=1` for the stack).

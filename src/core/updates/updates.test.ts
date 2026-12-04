@@ -271,3 +271,51 @@ test('runUpdateCheck: reports updates and catches the regression the update woul
   assert.match(text, /would introduce a new conflict/);
   assert.match(text, /read-only/);
 });
+
+// ── spec 0006 FR-11 applied to updates: never offer a newer beta to a pack on a release ─────────
+
+const WITH_BETA: readonly FakeProjectDef[] = [
+  {
+    slug: 's',
+    projectId: 's',
+    versions: [
+      { versionId: 's-r1', datePublished: '2024-01-01T00:00:00Z', sha1: 's1', releaseChannel: 'release' },
+      { versionId: 's-r2', datePublished: '2024-03-01T00:00:00Z', sha1: 's2', releaseChannel: 'release' },
+      { versionId: 's-b3', datePublished: '2024-06-01T00:00:00Z', sha1: 's3', releaseChannel: 'beta' },
+    ],
+  },
+];
+
+test('FR-11: a mod on an older release is offered the newest release, not the newer beta', async () => {
+  const [s] = await checkForUpdates(
+    packStateOf([{ slug: 's', projectId: 's', versionId: 's-r1' }]),
+    new FakeUpdateProvider(WITH_BETA),
+  );
+  assert.equal(s?.status, 'update-available');
+  assert.equal(s?.latest?.versionId, 's-r2');
+});
+
+test('FR-11: a mod on the newest release is up-to-date even when a newer beta exists', async () => {
+  const [s] = await checkForUpdates(
+    packStateOf([{ slug: 's', projectId: 's', versionId: 's-r2' }]),
+    new FakeUpdateProvider(WITH_BETA),
+  );
+  assert.equal(s?.status, 'up-to-date');
+});
+
+test('FR-11: a mod the user already runs as a beta is offered newer builds of any channel', async () => {
+  const provider = new FakeUpdateProvider([
+    {
+      slug: 'p',
+      projectId: 'p',
+      versions: [
+        { versionId: 'p-r1', datePublished: '2024-01-01T00:00:00Z', sha1: 'p1', releaseChannel: 'release' },
+        { versionId: 'p-b2', datePublished: '2024-02-01T00:00:00Z', sha1: 'p2', releaseChannel: 'beta' },
+        { versionId: 'p-b3', datePublished: '2024-06-01T00:00:00Z', sha1: 'p3', releaseChannel: 'beta' },
+      ],
+    },
+  ]);
+  const [p] = await checkForUpdates(packStateOf([{ slug: 'p', projectId: 'p', versionId: 'p-b2' }]), provider);
+  assert.equal(p?.status, 'update-available');
+  assert.equal(p?.latest?.versionId, 'p-b3', 'never a downgrade to the older release');
+});

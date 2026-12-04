@@ -13,6 +13,7 @@ import type { ModFile, Modpack, ModpackBrief, ResolvedMod } from '../domain/inde
 import {
   loaderSupportsVersion,
   parseMinecraftVersion,
+  preferRelease,
   requiredJavaMajor,
 } from '../domain/index.ts';
 import type { Logger, LoaderVersionProvider, ModSourceProvider } from '../ports/index.ts';
@@ -68,7 +69,8 @@ async function migrateOne(
     };
   }
 
-  const file = [...versions].sort(newestFirst)[0];
+  // Spec 0006 FR-11: migrate onto the newest release; a pre-release only when no release exists.
+  const file = preferRelease([...versions].sort(newestFirst));
   if (!file) {
     return {
       migration: {

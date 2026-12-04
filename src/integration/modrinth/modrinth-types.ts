@@ -68,4 +68,6 @@ export interface ModrinthVersion {
   readonly date_published?: string;
   /** The version's changelog text, when present (spec 0013). */
   readonly changelog?: string | null;
+  /** `release`, `beta` or `alpha` — the author's own stability label (spec 0006 FR-11). */
+  readonly version_type?: string;
 }

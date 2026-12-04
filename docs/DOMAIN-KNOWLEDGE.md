@@ -491,6 +491,40 @@ When these numbers change, update `weights.ts` and this note together (doc-map d
 
 ---
 
+## 10. Headless test boots
+
+Feeds spec `0029`. Measured on 2026-12-04 (Windows 11, JDK 21, Fabric 1.21.1, loader 0.20.1) with HeadlessMC
+3.0.0-RC9 [S27] and the mc-runtime-test helper mod [S28]; logs summarised in
+[`specs/0029-test-boot-before-keep/evidencias/spike-2026-12-04.md`](../specs/0029-test-boot-before-keep/evidencias/spike-2026-12-04.md).
+
+- **A Fabric client can start without a window or an account.** HeadlessMC's `-lwjgl` patch plus
+  `--offline` reached a single-player world; the log shows `Setting user: Offline`. Its README says
+  offline accounts are for headless CI use and do not let anyone play without owning Minecraft. [S27]
+- **The game never exits on its own.** Without a helper it idles at the title screen. The
+  mc-runtime-test mod joins a world and quits, logging `No tests found, Successfully finished.` then
+  `Stopping!` with exit code 0. It is published under moving `<version>-latest` tags, so pin the
+  file by checksum. [S28]
+- **Fabric opens an error popup (Swing) on loading errors** unless `-Dfabric.noGui=true` is set;
+  without a window the process then waits until killed (303.5 s in the spike). With the flag, the
+  same failure exits with code 1 in 9.7 s after `Incompatible mods found!`. [S29]
+- **A wrong-Minecraft-version mod** logs `Mod 'Fabric API' (fabric-api) 0.92.13+1.20.1 requires any
+  version between 1.20 (inclusive) and 1.20.2- (exclusive) of 'Minecraft' (minecraft), but only the
+  wrong version is present: 1.21.1!` — it names the mod and both versions, not a missing dependency.
+- **Renderer replacements cannot be tested headless.** Sodium 0.8.13: its LWJGL check stops the game
+  (`Installed version:` blank, exit 1); with `-Dsodium.checks.issue2561=false` it crashes with
+  `Failed to create fence object`. Mods that require Sodium (e.g. Iris) inherit this. [S25]
+- **A startup crash can still hang.** One run logged `A mod crashed on startup!` and did not exit
+  until killed at the limit, so a runner must act on fatal log lines, not only on exit.
+- **`Sound engine started` never appears headless** (`Error starting SoundSystem` instead); it is
+  not a usable readiness marker.
+- **Cost for a 2-mod pack:** first boot 130.5 s including about 0.9 GB of game files (assets 829 MB,
+  libraries 66 MB); warm boots 60.6–65.7 s; the game process peaked at about 1.3 GB RAM.
+- **Runner requirements:** the HeadlessMC 3.x `.jar` needs Java 25 (JDK 21 refused class file
+  69.0); native runners with published sha256 exist for Windows, Linux and macOS. All 3.x releases so
+  far are release candidates (RC2 2026-10-05 → RC9 2026-11-16). [S27]
+
+---
+
 ## Sources
 
 > Links = research trail. Per the maintenance note, **re-verify
@@ -522,3 +556,6 @@ When these numbers change, update `weights.ts` and this note together (doc-map d
 - **[S23]** Single-thread-bound nature of MC ticks/worldgen — performance-mod docs (Lithium/Sodium) and community profiling write-ups.
 - **[S24]** Iris/OptiFine shaders & HD textures GPU/VRAM impact — <https://irisshaders.dev/> and texture-pack resolution guidance.
 - **[S25]** Performance mods — Sodium <https://modrinth.com/mod/sodium>, Lithium <https://modrinth.com/mod/lithium>, FerriteCore <https://modrinth.com/mod/ferrite-core>, ModernFix <https://modrinth.com/mod/modernfix>, Embeddium <https://modrinth.com/mod/embeddium>.
+- **[S27]** HeadlessMC (MIT) — <https://github.com/headlesshq/headlessmc> · releases <https://github.com/headlesshq/headlessmc/releases>
+- **[S28]** mc-runtime-test (MIT) — <https://github.com/headlesshq/mc-runtime-test-mod>
+- **[S29]** Fabric Loader `SystemProperties.java` — `fabric.noGui`: "whether to disable the swing gui popup when error occurred" — <https://github.com/FabricMC/fabric-loader/blob/master/src/main/java/net/fabricmc/loader/impl/util/SystemProperties.java>

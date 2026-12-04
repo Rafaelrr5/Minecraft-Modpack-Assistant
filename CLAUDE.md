@@ -102,6 +102,7 @@ docs/
     0008-desktop-app-electron.md
     0009-launcher-handoff-for-client-launch.md
     0010-built-in-scope-pack-safety.md
+    0011-test-boot-runner-downloads-game-files.md
 
 memory/
   constitution.md              Supreme gate — non-negotiable principles

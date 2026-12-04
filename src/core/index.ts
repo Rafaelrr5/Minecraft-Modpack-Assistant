@@ -24,3 +24,4 @@ export * from './export/index.ts';
 export * from './release/index.ts';
 export * from './distribution/index.ts';
 export * from './assistant/index.ts';
+export * from './history/index.ts';

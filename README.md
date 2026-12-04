@@ -12,11 +12,12 @@ three things worth knowing before you try it:
 | What | State | What that means in practice |
 | --- | --- | --- |
 | **The CLI** | **Usable, and the surface we stand behind** | The whole lifecycle runs from the terminal: discover → resolve → pre-flight → build → install → launch → diagnose, plus quests, KubeJS, updates, migration, export and release. Run it from a clone (`npm run cli -- …`). |
-| **The desktop app** | **Alpha — but no longer a shell** | An Electron GUI over the same core. **Twelve** of the fourteen capabilities have a real screen (resolve, build, install, launch, diagnose, doctor, quests, kubejs, updates, migrate, export, release); the two that need a back-and-forth conversation — **Discover** and **Assistant** — have no screen and are listed with the CLI command that does work, never offered as a dead button ([spec 0022](./specs/0022-desktop-app/spec.md)). It packages as a Windows NSIS installer, which is **not code-signed** — no certificate exists — so Windows SmartScreen warns on first run. Verify the SHA-256 checksum published with a release instead. |
+| **The desktop app** | **Alpha — but no longer a shell** | An Electron GUI over the same core. **Thirteen** of the fifteen capabilities have a real screen (resolve, build, install, launch, diagnose, doctor, history & undo, quests, kubejs, updates, migrate, export, release); the two that need a back-and-forth conversation — **Discover** and **Assistant** — have no screen and are listed with the CLI command that does work, never offered as a dead button ([spec 0022](./specs/0022-desktop-app/spec.md)). It packages as a Windows NSIS installer, which is **not code-signed** — no certificate exists — so Windows SmartScreen warns on first run. Verify the SHA-256 checksum published with a release instead. |
 | **Playing the pack** | **Handed to a launcher, never bootstrapped by us** | `launchable` turns a pinned pack into a **Prism Launcher** instance or a **Modrinth App** `.mrpack` import, checked against the launcher's own metadata ([ADR 0009](./docs/decisions/0009-launcher-handoff-for-client-launch.md), [spec 0025](./specs/0025-launchable-handoff/spec.md)). The separate `launch` command only runs a JVM command against a game you already have — it downloads no Minecraft assets and authenticates no account ([ADR 0007](./docs/decisions/0007-local-launch-adapter.md)). You need Prism or the Modrinth App installed; we deliberately do not write a launcher. |
 
 What *is* solid regardless of maturity: **your game instance is never modified without a backup
-and an explicit confirmation**, and every operation is dry-run by default. That guarantee is
+and an explicit confirmation**, every operation is dry-run by default, and **every change can be
+undone exactly** (`mpa history` / `mpa undo`, [spec 0028](./specs/0028-change-history-undo/spec.md)). That guarantee is
 enforced in code, not by convention — see the [constitution](./memory/constitution.md).
 
 Full list of what the project does not do: [Known limitations](#known-limitations).
@@ -211,6 +212,9 @@ npm run cli -- export --loader neoforge --mc 1.21.1 --mods create,jei           
 npm run cli -- export --loader neoforge --mc 1.21.1 --mods create,jei --apply --out pack.mrpack  # write the .mrpack archive
 npm run cli -- release --loader neoforge --mc 1.21.1 --mods create,jei --from ./prev-pack         # dry-run a release (changelog + bundle)
 npm run cli -- release --loader neoforge --mc 1.21.1 --mods create,jei --apply --out pack.mrpack  # write the release bundle (archive + CHANGELOG.md)
+npm run cli -- history --instance ./my-pack           # every change the assistant made, newest first (read-only)
+npm run cli -- undo --instance ./my-pack              # preview putting the pack back as it was before the newest change
+npm run cli -- undo --instance ./my-pack --apply      # undo it (backed up first; the undo itself can be undone)
 ```
 
 **Loader builds:** commands resolve an omitted loader version from official metadata,

@@ -101,6 +101,7 @@ export async function applyInstall(
 ): Promise<BuildResult> {
   const result = await instanceFs.apply(plan.changePlan, {
     confirm: options.confirm,
+    label: 'build',
     ...(options.backupDir !== undefined ? { backupDir: options.backupDir } : {}),
   });
   logger

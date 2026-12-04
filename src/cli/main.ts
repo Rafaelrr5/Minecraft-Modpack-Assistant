@@ -14,6 +14,7 @@ import { runDiscoverCli } from './commands/discover.ts';
 import { type OrchestrateOptions, runOrchestrateCli } from './commands/orchestrate.ts';
 import { type BuildOptions, runBuildCli } from './commands/build.ts';
 import { type InstallOptions, runInstallCli } from './commands/install.ts';
+import { runHistoryCli, runUndoCli } from './commands/history.ts';
 import { type LaunchCommandOptions, runLaunchCli } from './commands/launch.ts';
 import { type LaunchableOptions, runLaunchableCli } from './commands/launchable.ts';
 import { type ExportOptions, runExportCli } from './commands/export.ts';
@@ -209,6 +210,44 @@ export async function run(argv: readonly string[]): Promise<number> {
       force: values.force === true,
     };
     return runInstallCli(options);
+  }
+
+  if (command === 'history') {
+    const { values } = parseArgs({
+      args: [...rest],
+      options: { instance: { type: 'string' }, json: { type: 'boolean', default: false } },
+      allowPositionals: false,
+    });
+    if (values.instance === undefined) {
+      process.stderr.write('history: --instance <dir> is required (the pack whose changes to list).\n');
+      return 2;
+    }
+    return runHistoryCli({ instancePath: values.instance, json: values.json === true });
+  }
+
+  if (command === 'undo') {
+    const { values } = parseArgs({
+      args: [...rest],
+      options: {
+        instance: { type: 'string' },
+        id: { type: 'string' },
+        apply: { type: 'boolean', default: false },
+        force: { type: 'boolean', default: false },
+        json: { type: 'boolean', default: false },
+      },
+      allowPositionals: false,
+    });
+    if (values.instance === undefined) {
+      process.stderr.write('undo: --instance <dir> is required (the pack to undo a change in).\n');
+      return 2;
+    }
+    return runUndoCli({
+      instancePath: values.instance,
+      ...(values.id !== undefined ? { id: values.id } : {}),
+      apply: values.apply === true,
+      force: values.force === true,
+      json: values.json === true,
+    });
   }
 
   if (command === 'launch') {

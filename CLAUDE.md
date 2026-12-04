@@ -73,7 +73,8 @@ src/                           Application code
     One directory per capability, each owned by its spec — read the spec, not this line:
     discovery/ 0001 · requirements/ 0002 · orchestration/ 0006 · conflicts/ 0007 · build/ 0008 ·
     crash-diagnosis/ 0010 · quests/ 0011 · scripts/ 0012 · updates/ 0013 · migration/ 0014 ·
-    export/ 0015 · release/ 0016 · assistant/ 0017 · install/ 0018 · launch/ 0019 · authoring/ 0020
+    export/ 0015 · release/ 0016 · assistant/ 0017 · install/ 0018 · launch/ 0019 · authoring/ 0020 ·
+    history/ 0028
   integration/                 Adapters implementing the ports — logging · instance-fs · modrinth ·
                                nvidia · google · mclogs · packwiz · download · launcher ·
                                loader-versions · script-validator · packaging
@@ -98,6 +99,9 @@ docs/
     0005-packwiz-and-mrpack-pack-format.md
     0006-native-packwiz-io.md
     0007-local-launch-adapter.md
+    0008-desktop-app-electron.md
+    0009-launcher-handoff-for-client-launch.md
+    0010-built-in-scope-pack-safety.md
 
 memory/
   constitution.md              Supreme gate — non-negotiable principles

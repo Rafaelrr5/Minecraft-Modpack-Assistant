@@ -43,6 +43,9 @@ Commands:
                     Dry-run by default; writes to --out only with --apply.
   release           Generate a changelog (vs a baseline) and bundle it with the
                     export into one shareable archive. Dry-run by default.
+  history           List every change the assistant made to a pack, newest first — read-only.
+  undo              Put a pack back exactly as it was before a change (the newest by default).
+                    Preview by default; writes only with --apply (and is itself undoable).
   doctor            Check your environment (Node, Java, game instance) — read-only.
   help              Show this overview.
   version           Print the version.
@@ -96,6 +99,17 @@ Options for 'install':
   --from <dir>      Read the pinned pack (mod list + hashes) from this packwiz tree instead.
   --apply           Download + write the verified jars (otherwise dry-run, the default).
   --force           Required with --apply to replace an existing jar whose bytes differ.
+
+Options for 'history':
+  --instance <dir>  The pack whose changes to list (required).
+  --json            Output the history as JSON.
+
+Options for 'undo':
+  --instance <dir>  The pack to undo a change in (required).
+  --id <id>         The change to undo (from 'history'); default: the newest one.
+  --apply           Undo for real (otherwise a preview of every file it would touch).
+  --force           Undo even if those files were edited since (your edits are backed up first).
+  --json            Output the plan/result as JSON.
 
 Options for 'launch':
   --instance <dir>  The built instance to launch (required). Reads its mpa-launch.json.

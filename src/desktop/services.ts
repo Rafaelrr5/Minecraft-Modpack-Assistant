@@ -41,6 +41,8 @@ import { renderDoctor, runDoctor } from '../cli/commands/doctor.ts';
 import { type OrchestrateDeps, type OrchestrateRunDetail, runOrchestrate } from '../cli/commands/orchestrate.ts';
 import { runBuild } from '../cli/commands/build.ts';
 import { type InstallRunDetail, runInstall } from '../cli/commands/install.ts';
+import { type UndoRunDetail, runHistory, runUndo } from '../cli/commands/history.ts';
+import type { ChangeHistory } from '../core/history/types.ts';
 import { type LaunchRunDetail, runLaunch } from '../cli/commands/launch.ts';
 import { type DiagnoseRunDetail, runDiagnose } from '../cli/commands/diagnose.ts';
 import { runUpdates } from '../cli/commands/updates.ts';
@@ -61,6 +63,7 @@ import type {
   DiagnoseOptions,
   DoctorReport,
   ExportOptions,
+  HistoryOptions,
   InstallOptions,
   KubeJsCallOptions,
   LaunchCommandOptions,
@@ -71,6 +74,7 @@ import type {
   QuestsCallOptions,
   ReleaseOptions,
   UpdateReport,
+  UndoOptions,
   UpdatesOptions,
 } from './shared/ipc-contract.ts';
 
@@ -108,6 +112,8 @@ export interface DesktopServices {
   questsDescribe(description: string, options: QuestsCallOptions, onLog?: LogSink): Promise<CapabilityResult<QuestsRunDetail>>;
   kubejs(def: ScriptDefinition, options: KubeJsCallOptions, onLog?: LogSink): Promise<CapabilityResult<KubeJsRunDetail>>;
   kubejsDescribe(description: string, options: KubeJsCallOptions, onLog?: LogSink): Promise<CapabilityResult<KubeJsRunDetail>>;
+  history(options: HistoryOptions, onLog?: LogSink): Promise<CapabilityResult<ChangeHistory>>;
+  undo(options: UndoOptions, onLog?: LogSink): Promise<CapabilityResult<UndoRunDetail>>;
 }
 
 /** Build the default real port set (pure constructors — no I/O happens here). */
@@ -197,6 +203,24 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
           detail = d;
         },
       );
+      return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
+    },
+
+    async history(options, onLog) {
+      const { write, output } = collector(onLog);
+      let data: ChangeHistory | undefined;
+      const exitCode = await runHistory(options, ports.instanceFs, write, (h) => {
+        data = h;
+      });
+      return { exitCode, output: output(), ...(data ? { data } : {}) };
+    },
+
+    async undo(options, onLog) {
+      const { write, output } = collector(onLog);
+      let detail: UndoRunDetail | undefined;
+      const exitCode = await runUndo(options, ports.instanceFs, write, (d) => {
+        detail = d;
+      });
       return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
     },
 

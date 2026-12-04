@@ -96,6 +96,14 @@ export const CAPABILITIES: readonly Capability[] = [
     blurb: 'Read the crash report and log, and explain what went wrong in plain language.',
   },
   {
+    id: 'history',
+    label: 'History & undo',
+    group: 'Maintain',
+    cli: 'mpa history / mpa undo',
+    status: 'implemented',
+    blurb: 'See every change made to the pack and put it back exactly as it was.',
+  },
+  {
     id: 'doctor',
     label: 'Doctor',
     group: 'Maintain',

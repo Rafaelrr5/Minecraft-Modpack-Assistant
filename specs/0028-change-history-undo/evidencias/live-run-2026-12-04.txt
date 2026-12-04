@@ -1,0 +1,94 @@
+$ mpa build --loader fabric --mc 1.21.1 --mods sodium,lithium,fabric-api --instance ./my-pack --apply
+Build plan for: modpack
+  Target instance: ./my-pack
+  Minecraft 1.21.1 · fabric 0.20.1
+  Java 21 — Minecraft 1.21.1 requires Java 21 (DOMAIN-KNOWLEDGE §2).
+  Memory 2051 MB (-Xmx2051m) — Heuristic over 3 mod(s) weighted by category (DOMAIN-KNOWLEDGE §9). Credited 2 performance mod(s), lowering the estimate.
+  Files to write (6):
+    + new  mods/sodium.pw.toml
+    + new  mods/lithium.pw.toml
+    + new  mods/fabric-api.pw.toml
+    + new  index.toml
+    + new  pack.toml
+    + new  mpa-launch.json
+  No existing files are overwritten (all additive).
+  Dry-run — nothing written. Re-run with --apply to write.
+Applied — wrote 6 file(s).
+  Backup: my-pack\.mpa-backups\2026-12-04T20-01-21-351Z
+[exit 0]
+
+$ mpa install --instance ./my-pack --apply
+Install plan for: ./my-pack
+  3 mod(s): 3 to download (4.6 MB), 0 already present, 0 failed.
+  Jars:
+    ↓ download  mods/sodium-fabric-0.8.14-beta.3+mc1.21.1.jar (1.5 MB)
+    ↓ download  mods/lithium-fabric-0.15.4+mc1.21.1.jar (0.8 MB)
+    ↓ download  mods/fabric-api-0.116.19+1.21.1.jar (2.3 MB)
+  Dry-run — nothing downloaded to disk. Re-run with --apply to write.
+Applied — wrote 3 jar(s) to mods/.
+  Backup: my-pack\.mpa-backups\2026-12-04T20-01-25-974Z
+[exit 0]
+
+$ mpa history --instance ./my-pack
+Change history for: ./my-pack
+  2026-12-04T20-01-25-974Z  install      2026-12-04 20:01:25 UTC  3 file(s), can be undone
+  2026-12-04T20-01-21-351Z  build        2026-12-04 20:01:21 UTC  6 file(s), can be undone
+
+Newest first. `mpa undo --instance <dir>` previews undoing the newest change.
+[exit 0]
+
+$ mpa undo --instance ./my-pack
+Undo “install” from 2026-12-04 20:01:25 UTC (2026-12-04T20-01-25-974Z)
+  Puts back 0 file(s), removes 3 file(s) it added.
+    ✖ remove    mods/sodium-fabric-0.8.14-beta.3+mc1.21.1.jar
+    ✖ remove    mods/lithium-fabric-0.15.4+mc1.21.1.jar
+    ✖ remove    mods/fabric-api-0.116.19+1.21.1.jar
+Preview only — nothing changed. Re-run with --apply to undo.
+[exit 0]
+
+$ mpa undo --instance ./my-pack --apply
+Undo “install” from 2026-12-04 20:01:25 UTC (2026-12-04T20-01-25-974Z)
+  Puts back 0 file(s), removes 3 file(s) it added.
+    ✖ remove    mods/sodium-fabric-0.8.14-beta.3+mc1.21.1.jar
+    ✖ remove    mods/lithium-fabric-0.15.4+mc1.21.1.jar
+    ✖ remove    mods/fabric-api-0.116.19+1.21.1.jar
+Undone. This undo is itself recorded as 2026-12-04T20-01-31-318Z (backup: my-pack\.mpa-backups\2026-12-04T20-01-31-318Z), so it can be undone too.
+[exit 0]
+
+files after undoing install: 6 ; jars: 0
+$ mpa undo --instance ./my-pack --id 2026-12-04T20-01-21-351Z --apply
+Undo “build” from 2026-12-04 20:01:21 UTC (2026-12-04T20-01-21-351Z)
+  Puts back 0 file(s), removes 6 file(s) it added, and the 1 folder(s) it created once empty.
+    ✖ remove    mods/sodium.pw.toml
+    ✖ remove    mods/lithium.pw.toml
+    ✖ remove    mods/fabric-api.pw.toml
+    ✖ remove    index.toml
+    ✖ remove    pack.toml  ⚠ changed since
+    ✖ remove    mpa-launch.json
+  ✖ 1 file(s) changed after this change was made: pack.toml. Undo would throw those edits away, so it stopped. Re-run with --force to undo anyway (your current versions are backed up first, so that undo can itself be undone).
+[exit 1]
+
+$ mpa undo --instance ./my-pack --id 2026-12-04T20-01-21-351Z --apply --force
+Undo “build” from 2026-12-04 20:01:21 UTC (2026-12-04T20-01-21-351Z)
+  Puts back 0 file(s), removes 6 file(s) it added, and the 1 folder(s) it created once empty.
+    ✖ remove    mods/sodium.pw.toml
+    ✖ remove    mods/lithium.pw.toml
+    ✖ remove    mods/fabric-api.pw.toml
+    ✖ remove    index.toml
+    ✖ remove    pack.toml  ⚠ changed since
+    ✖ remove    mpa-launch.json
+  ⚠ --force: 1 file(s) changed since; their current versions are backed up first.
+Undone. This undo is itself recorded as 2026-12-04T20-01-35-316Z (backup: my-pack\.mpa-backups\2026-12-04T20-01-35-316Z), so it can be undone too.
+[exit 0]
+
+user-visible files after undoing build: 
+$ mpa history --instance ./my-pack
+Change history for: ./my-pack
+  2026-12-04T20-01-35-316Z  undo 2026-12-04T20-01-21-351Z 2026-12-04 20:01:35 UTC  6 file(s), can be undone
+  2026-12-04T20-01-31-318Z  undo 2026-12-04T20-01-25-974Z 2026-12-04 20:01:31 UTC  3 file(s), can be undone
+  2026-12-04T20-01-25-974Z  install      2026-12-04 20:01:25 UTC  3 file(s), can be undone
+  2026-12-04T20-01-21-351Z  build        2026-12-04 20:01:21 UTC  6 file(s), can be undone
+
+Newest first. `mpa undo --instance <dir>` previews undoing the newest change.
+[exit 0]
+

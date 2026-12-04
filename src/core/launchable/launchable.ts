@@ -242,6 +242,7 @@ export async function applyLaunchable(
 
   const result = await instanceFs.apply(plan.changePlan, {
     confirm: options.confirm,
+    label: 'launchable',
     ...(options.backupDir !== undefined ? { backupDir: options.backupDir } : {}),
   });
   logger

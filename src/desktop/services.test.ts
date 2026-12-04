@@ -126,6 +126,8 @@ test('createDesktopServices exposes every capability as a function', () => {
     'questsDescribe',
     'kubejs',
     'kubejsDescribe',
+    'history',
+    'undo',
   ] as const) {
     assert.equal(typeof services[name], 'function', `missing service method: ${name}`);
   }

@@ -66,4 +66,6 @@ export function registerIpc(trust: RendererTrust, services: DesktopServices = cr
   handle(IPC.kubejsDescribe, ([description, options], e) =>
     services.kubejsDescribe(description as string, options as never, sink(e.sender)),
   );
+  handle(IPC.history, ([options], e) => services.history(options as never, sink(e.sender)));
+  handle(IPC.undo, ([options], e) => services.undo(options as never, sink(e.sender)));
 }

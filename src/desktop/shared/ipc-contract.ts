@@ -8,6 +8,8 @@ import type { DoctorReport } from '../../cli/commands/doctor.ts';
 import type { OrchestrateOptions, OrchestrateRunDetail } from '../../cli/commands/orchestrate.ts';
 import type { BuildOptions } from '../../cli/commands/build.ts';
 import type { InstallOptions, InstallRunDetail } from '../../cli/commands/install.ts';
+import type { HistoryOptions, UndoOptions, UndoRunDetail } from '../../cli/commands/history.ts';
+import type { ChangeHistory } from '../../core/history/types.ts';
 import type { LaunchCommandOptions, LaunchRunDetail } from '../../cli/commands/launch.ts';
 import type { DiagnoseOptions, DiagnoseRunDetail } from '../../cli/commands/diagnose.ts';
 import type { UpdatesOptions } from '../../cli/commands/updates.ts';
@@ -75,6 +77,8 @@ export const IPC = {
   questsDescribe: 'mpa:quests-describe',
   kubejs: 'mpa:kubejs',
   kubejsDescribe: 'mpa:kubejs-describe',
+  history: 'mpa:history',
+  undo: 'mpa:undo',
 } as const;
 
 /** main → renderer streaming of capability log/progress text, keyed by a session id. */
@@ -91,8 +95,15 @@ export const REPLY_EVENT = 'mpa:reply';
  */
 export { EXIT_BLOCKED } from '../../core/distribution/gate.ts';
 
+/** People-facing label for a history entry (spec 0028), shared with the CLI text. Pure. */
+export { describeChange } from '../../core/history/render.ts';
+
 export type {
   BuildOptions,
+  ChangeHistory,
+  HistoryOptions,
+  UndoOptions,
+  UndoRunDetail,
   DiagnoseOptions,
   DoctorReport,
   ExportOptions,
@@ -131,6 +142,8 @@ export interface DesktopApi {
   questsDescribe(description: string, options: QuestsCallOptions): Promise<CapabilityResult<QuestsRunDetail>>;
   kubejs(def: ScriptDefinition, options: KubeJsCallOptions): Promise<CapabilityResult<KubeJsRunDetail>>;
   kubejsDescribe(description: string, options: KubeJsCallOptions): Promise<CapabilityResult<KubeJsRunDetail>>;
+  history(options: HistoryOptions): Promise<CapabilityResult<ChangeHistory>>;
+  undo(options: UndoOptions): Promise<CapabilityResult<UndoRunDetail>>;
   /** Subscribe to streamed capability output; returns an unsubscribe function. */
   onLog(handler: (sessionId: string, text: string) => void): () => void;
 }

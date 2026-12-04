@@ -258,3 +258,15 @@ test('the main process installs the navigation, window-open and permission polic
   assert.match(source, /isAllowedPermission/);
   assert.match(source, /webviewTag:\s*false/);
 });
+
+// --- spec 0028: history & undo ---
+
+test('history/undo accept their documented options and refuse anything else', () => {
+  assert.ok(validateInvocation(IPC.history, [{ instancePath: 'C:/games/pack' }]).ok);
+  assert.ok(
+    validateInvocation(IPC.undo, [{ instancePath: 'C:/games/pack', id: '2026-12-04T10-00-00-000Z', apply: true, force: true }]).ok,
+  );
+  assert.match(refused(IPC.undo, [{ apply: true }]), /instancePath/);
+  assert.match(refused(IPC.undo, [{ instancePath: 'C:/p', apply: 'yes' }]), /apply/);
+  assert.match(refused(IPC.undo, [{ instancePath: 'C:/p', changePlan: { changes: [] } }]), /changePlan/);
+});

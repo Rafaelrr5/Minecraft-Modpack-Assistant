@@ -181,7 +181,7 @@ export async function runQuests(
         reason: 'plan overwrites existing files; re-run with --apply --force',
       };
     } else {
-      apply = await ports.instanceFs.apply(plan.changePlan, { confirm: true });
+      apply = await ports.instanceFs.apply(plan.changePlan, { confirm: true, label: 'quests' });
     }
   }
 

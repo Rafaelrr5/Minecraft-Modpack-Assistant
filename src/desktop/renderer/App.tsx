@@ -22,6 +22,7 @@ import { BuildScreen } from './screens/BuildScreen.tsx';
 import { DiagnoseScreen } from './screens/DiagnoseScreen.tsx';
 import { DoctorScreen } from './screens/DoctorScreen.tsx';
 import { ExportScreen } from './screens/ExportScreen.tsx';
+import { HistoryScreen } from './screens/HistoryScreen.tsx';
 import { InstallScreen } from './screens/InstallScreen.tsx';
 import { KubeJsScreen } from './screens/KubeJsScreen.tsx';
 import { LaunchScreen } from './screens/LaunchScreen.tsx';
@@ -46,6 +47,7 @@ export const SCREENS: Readonly<Record<string, (props: { expert: boolean }) => JS
   launch: LaunchScreen,
   diagnose: DiagnoseScreen,
   doctor: DoctorScreen,
+  history: HistoryScreen,
   quests: QuestsScreen,
   kubejs: KubeJsScreen,
   updates: UpdatesScreen,

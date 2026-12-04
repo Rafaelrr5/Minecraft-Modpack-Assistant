@@ -14,10 +14,34 @@
  * Path checks are not an atomic sandbox against concurrent hostile filesystem replacement
  * or hard-link aliasing (spec 0003 FR-9).
  */
-import { access, copyFile, lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
+import {
+  access,
+  copyFile,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
+import {
+  CHANGE_ENTRY_FILE,
+  CHANGE_ENTRY_SCHEMA,
+  HISTORY_DIR,
+  type ChangeEntry,
+  type ChangeFileRecord,
+  type FileState,
+} from '../../core/ports/instance-fs.ts';
 import type {
   ApplyOptions,
   ApplyResult,
@@ -35,6 +59,71 @@ async function exists(p: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+function errorCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException | undefined)?.code;
+}
+
+/** SHA-256 (hex) of a buffer. */
+function sha256Of(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** Streamed SHA-256 (hex) of a file; `null` when nothing exists at that path. */
+async function sha256File(file: string): Promise<string | null> {
+  const hash = createHash('sha256');
+  try {
+    await pipeline(createReadStream(file), hash);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw error;
+  }
+  return hash.digest('hex');
+}
+
+/** Forward-slash, normalized instance-relative path (for history records and reserved checks). */
+function toRecordPath(relPath: string): string {
+  return path.posix.normalize(relPath.replace(/\\/g, '/')).replace(/^\.\//, '');
+}
+
+/** True for paths only the seam itself may write: the history folder and the entry file name. */
+function isReservedPath(relPath: string): boolean {
+  const normalized = toRecordPath(relPath).toLowerCase();
+  return (
+    normalized === HISTORY_DIR ||
+    normalized.startsWith(`${HISTORY_DIR}/`) ||
+    normalized === CHANGE_ENTRY_FILE
+  );
+}
+
+/** Write JSON through a temp file + rename, so a crash can never leave a truncated entry. */
+async function writeJsonAtomically(file: string, value: unknown): Promise<void> {
+  const tmp = `${file}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  await rename(tmp, file);
+}
+
+/**
+ * Replace `target` in one step: produce the new bytes in an exclusively created temp file beside it,
+ * then rename over it (atomic on the same volume). A failure removes only a temp file this call
+ * created — an existing file with the temp's name is never touched.
+ */
+async function replaceAtomically(
+  target: string,
+  changeId: string,
+  produce: (tmp: string) => Promise<void>,
+): Promise<void> {
+  await mkdir(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${changeId}.mpa-tmp`;
+  try {
+    await produce(tmp);
+    await rename(tmp, target);
+  } catch (error) {
+    if (errorCode(error) !== 'EEXIST') await rm(tmp, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -145,6 +234,10 @@ export class GuardedInstanceFs implements InstanceFs {
     }
   }
 
+  async hashFile(instanceDir: string, relPath: string): Promise<string | null> {
+    return sha256File(await instancePath(instanceDir, relPath));
+  }
+
   async listFiles(instanceDir: string, relDir?: string): Promise<string[]> {
     // Canonicalize the root first: on Windows an 8.3 short path (`RAFAEL~1`) resolves to its long
     // form, and comparing a resolved child against an unresolved root would reject everything.
@@ -209,52 +302,169 @@ export class GuardedInstanceFs implements InstanceFs {
 
     const base = path.resolve(plan.instanceDir);
     const root = await canonicalRoot(base);
-    const requestedBackup = path.resolve(options.backupDir ?? path.join(base, '.mpa-backups', this.#now()));
-    const backupRoot = isWithin(base, requestedBackup)
-      ? await instancePath(base, path.relative(base, requestedBackup))
-      : await canonicalRoot(requestedBackup);
 
-    // Validate the entire plan AND backup destinations before creating anything.
-    const entries = [];
+    // The history folder is written only by this seam (spec 0028 FR-11), and one plan may not name
+    // a file twice in different letter case (it would be one file on Windows and macOS).
+    const seen = new Set<string>();
+    for (const change of plan.changes) {
+      if (isReservedPath(change.relPath)) {
+        throw new Error(`Refusing to write into the change history (${HISTORY_DIR}): ${change.relPath}`);
+      }
+      const key = toRecordPath(change.relPath).toLowerCase();
+      if (seen.has(key)) {
+        throw new Error(`Refusing a plan that names the same file twice (letter case aside): ${change.relPath}`);
+      }
+      seen.add(key);
+    }
+
+    // Validate every target, and every copy source (hash included), before creating anything.
+    const targets = [];
     for (const change of plan.changes) {
       const target = await instancePath(base, change.relPath);
+      let source: string | undefined;
+      if (change.kind === 'copy') {
+        source = await instancePath(base, change.fromRelPath);
+        const actual = await sha256File(source);
+        if (actual !== change.sha256) {
+          throw new Error(
+            `Refusing: ${change.fromRelPath} ${actual === null ? 'is missing' : 'changed'} since this ` +
+              'change was planned. Nothing was written.',
+          );
+        }
+      }
+      targets.push({ change, target, source });
+    }
+
+    // Claim the backup folder. Default: an exclusive mkdir per id, so two applies started at the
+    // same instant can never share a folder (spec 0028 AC-12).
+    let backupRoot: string;
+    let backupPath: string;
+    let changeId: string;
+    if (options.backupDir !== undefined) {
+      const requested = path.resolve(options.backupDir);
+      backupRoot = isWithin(base, requested)
+        ? await instancePath(base, path.relative(base, requested))
+        : await canonicalRoot(requested);
+      backupPath = options.backupDir;
+      changeId = path.basename(requested);
+      await mkdir(backupRoot, { recursive: true });
+    } else {
+      const historyRoot = await instancePath(base, HISTORY_DIR);
+      await mkdir(historyRoot, { recursive: true });
+      const stamp = this.#now();
+      for (let n = 1; ; n += 1) {
+        const id = n === 1 ? stamp : `${stamp}-${n}`;
+        const candidate = await instancePath(base, `${HISTORY_DIR}/${id}`);
+        try {
+          await mkdir(candidate);
+        } catch (error) {
+          if (errorCode(error) === 'EEXIST' && n < 1000) continue;
+          throw error;
+        }
+        backupRoot = candidate;
+        backupPath = path.join(base, HISTORY_DIR, id);
+        changeId = id;
+        break;
+      }
+    }
+
+    const entries = [];
+    for (const { change, target, source } of targets) {
       const relative = path.relative(base, path.resolve(base, change.relPath));
       const dest = await containedPath(backupRoot, path.resolve(backupRoot, relative), 'backup directory');
-      entries.push({ change, target, dest });
+      entries.push({ change, target, source, dest });
     }
-    await mkdir(backupRoot, { recursive: true });
 
-    // Pass 1 — back up every existing target BEFORE writing anything.
-    for (const { target, dest } of entries) {
+    // Folders the writes will create (recorded so undo can remove them again), deepest first.
+    const createdDirs = new Set<string>();
+    for (const { change } of entries) {
+      if (change.kind === 'delete' || change.kind === 'remove-dir') continue;
+      for (let dir = path.posix.dirname(toRecordPath(change.relPath)); dir !== '.'; dir = path.posix.dirname(dir)) {
+        if (!(await exists(path.join(base, dir)))) createdDirs.add(dir);
+      }
+    }
+
+    // Pass 1 — back up every existing target BEFORE writing anything, and record its hash.
+    const files: ChangeFileRecord[] = [];
+    for (const { change, target, dest } of entries) {
       await containedPath(root, target, 'instance directory');
       await containedPath(backupRoot, dest, 'backup directory');
+      if (change.kind === 'remove-dir') continue;
+      let before: FileState = { present: false };
       if (await exists(target)) {
         await mkdir(path.dirname(dest), { recursive: true });
         await copyFile(target, dest);
+        const sha256 = await sha256File(dest);
+        if (sha256 !== null) before = { present: true, sha256 };
       }
+      const after: FileState =
+        change.kind === 'write'
+          ? { present: true, sha256: sha256Of(Buffer.from(change.contents, 'utf8')) }
+          : change.kind === 'write-bytes'
+            ? { present: true, sha256: sha256Of(change.contents) }
+            : change.kind === 'copy'
+              ? { present: true, sha256: change.sha256 }
+              : { present: false };
+      files.push({ relPath: toRecordPath(change.relPath), before, after });
     }
 
-    // Pass 2 — apply the changes.
+    const entryFile = path.join(backupRoot, CHANGE_ENTRY_FILE);
+    const entry: ChangeEntry = {
+      schema: CHANGE_ENTRY_SCHEMA,
+      id: changeId,
+      createdAt: new Date().toISOString(),
+      label: options.label ?? 'change',
+      status: 'applying',
+      files,
+      createdDirs: [...createdDirs].sort((a, b) => b.split('/').length - a.split('/').length || a.localeCompare(b)),
+    };
+    await writeJsonAtomically(entryFile, entry);
+
+    // Pass 2 — apply the changes; each file is replaced in one step (spec 0028 FR-12).
     const written: string[] = [];
-    for (const { change, target } of entries) {
-      await containedPath(root, target, 'instance directory');
-      if (change.kind === 'write') {
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, change.contents, 'utf8');
-      } else if (change.kind === 'write-bytes') {
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, change.contents); // raw bytes — no text encoding
-      } else {
-        // Validate the referent, but unlink a final link rather than deleting its referent.
-        const original = path.resolve(base, change.relPath);
-        await instancePath(base, change.relPath);
-        const parent = await instancePath(base, path.relative(base, path.dirname(original)));
-        await rm(path.join(parent, path.basename(original)), { force: true });
+    try {
+      for (const { change, target, source } of entries) {
+        await containedPath(root, target, 'instance directory');
+        if (change.kind === 'write') {
+          const bytes = Buffer.from(change.contents, 'utf8');
+          await replaceAtomically(target, changeId, (tmp) => writeFile(tmp, bytes, { flag: 'wx' }));
+        } else if (change.kind === 'write-bytes') {
+          await replaceAtomically(target, changeId, (tmp) => writeFile(tmp, change.contents, { flag: 'wx' }));
+        } else if (change.kind === 'copy') {
+          const from = source as string;
+          await replaceAtomically(target, changeId, (tmp) => copyFile(from, tmp, constants.COPYFILE_EXCL));
+        } else if (change.kind === 'remove-dir') {
+          try {
+            await rmdir(target);
+          } catch (error) {
+            const code = errorCode(error);
+            // Not empty, already gone or not a folder: leave it exactly as it is.
+            if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT' && code !== 'ENOTDIR') {
+              throw error;
+            }
+          }
+        } else {
+          // Validate the referent, but unlink a final link rather than deleting its referent.
+          const original = path.resolve(base, change.relPath);
+          await instancePath(base, change.relPath);
+          const parent = await instancePath(base, path.relative(base, path.dirname(original)));
+          await rm(path.join(parent, path.basename(original)), { force: true });
+        }
+        written.push(change.relPath);
       }
-      written.push(change.relPath);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Change ${changeId} was interrupted after ${written.length} of ${entries.length} step(s): ${detail}. ` +
+          'Every file is either as it was or as planned. To go back, run ' +
+          `\`mpa undo --instance ${plan.instanceDir} --id ${changeId} --apply\`.`,
+        { cause: error },
+      );
     }
 
-    this.#log.info('apply complete', { backupPath: backupRoot, written: written.length });
-    return { applied: true, backupPath: options.backupDir ?? requestedBackup, written };
+    await writeJsonAtomically(entryFile, { ...entry, status: 'applied' });
+
+    this.#log.info('apply complete', { backupPath: backupRoot, written: written.length, changeId });
+    return { applied: true, backupPath, written, changeId };
   }
 }

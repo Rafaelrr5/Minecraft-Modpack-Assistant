@@ -52,6 +52,10 @@ CurseForge update feeds at scale (Phase 8).
   assistant: per-mod re-resolution against the target, blockers surfaced, new required Java + loader
   floor, pre-flight at the new version, complete-only migrated state. Core module
   `src/core/migration/`; surfaced via the read-only `migrate` CLI command.
+- [`0028-change-history-undo`](../specs/0028-change-history-undo/spec.md) ✅ — every change the
+  assistant writes is recorded and can be undone byte-for-byte (`history` / `undo`, desktop History
+  screen); the way back that maintenance changes (and `0027` tuning) rely on. Core module
+  `src/core/history/`; scope set by [ADR 0010](../docs/decisions/0010-built-in-scope-pack-safety.md).
 
 ## 6. Dependencies
 

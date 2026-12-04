@@ -22,7 +22,52 @@ export interface InstanceInfo {
 export type FileChange =
   | { readonly kind: 'write'; readonly relPath: string; readonly contents: string }
   | { readonly kind: 'write-bytes'; readonly relPath: string; readonly contents: Uint8Array }
-  | { readonly kind: 'delete'; readonly relPath: string };
+  | { readonly kind: 'delete'; readonly relPath: string }
+  /**
+   * Streamed copy of another instance file onto `relPath` (spec 0028: how undo restores a backup
+   * without loading it into memory). The adapter re-hashes the source and refuses the whole plan
+   * when it no longer matches `sha256`. The source may live under the history folder; the target
+   * may not.
+   */
+  | { readonly kind: 'copy'; readonly relPath: string; readonly fromRelPath: string; readonly sha256: string }
+  /** Remove a folder only if it is empty; a non-empty or missing folder is left as it is (spec 0028). */
+  | { readonly kind: 'remove-dir'; readonly relPath: string };
+
+/** The instance-relative folder holding backups and change history (spec 0028). */
+export const HISTORY_DIR = '.mpa-backups';
+/** The change-entry file name inside each backup folder (spec 0028). */
+export const CHANGE_ENTRY_FILE = '.mpa-change.json';
+/** The change-entry schema tag (spec 0028). */
+export const CHANGE_ENTRY_SCHEMA = 'mpa-change/1';
+
+/** A file's state at one moment: absent, or present with the SHA-256 of its bytes (spec 0028). */
+export type FileState = { readonly present: false } | { readonly present: true; readonly sha256: string };
+
+/**
+ * One file touched by a change (spec 0028 FR-1). When `before.present`, its byte copy lives at the
+ * same relative path inside the change's backup folder.
+ */
+export interface ChangeFileRecord {
+  readonly relPath: string;
+  readonly before: FileState;
+  readonly after: FileState;
+}
+
+/**
+ * The record of one confirmed apply (spec 0028), stored as
+ * `<HISTORY_DIR>/<id>/<CHANGE_ENTRY_FILE>`. `applying` means the writes had started but did not
+ * all finish; undo can still return such a change to its before-state.
+ */
+export interface ChangeEntry {
+  readonly schema: typeof CHANGE_ENTRY_SCHEMA;
+  readonly id: string;
+  readonly createdAt: string;
+  readonly label: string;
+  readonly status: 'applying' | 'applied';
+  readonly files: readonly ChangeFileRecord[];
+  /** Folders the change created (did not exist before), instance-relative, deepest first. */
+  readonly createdDirs: readonly string[];
+}
 
 /** A reviewable set of intended changes — produced without performing any I/O. */
 export interface ChangePlan {
@@ -35,6 +80,8 @@ export interface ApplyOptions {
   readonly confirm: boolean;
   /** Where backups are written; defaults to a timestamped dir under the instance. */
   readonly backupDir?: string;
+  /** Names the action in the change history (e.g. `build`, `install`, `undo <id>`) — spec 0028. */
+  readonly label?: string;
 }
 
 export interface ApplyResult {
@@ -45,6 +92,8 @@ export interface ApplyResult {
   readonly written: readonly string[];
   /** Explanation when `applied` is false (e.g. confirmation withheld). */
   readonly reason?: string;
+  /** The change-history entry id recorded for this apply (spec 0028). */
+  readonly changeId?: string;
 }
 
 export interface InstanceFs {
@@ -68,6 +117,12 @@ export interface InstanceFs {
    * implementations need no change; export overrides (spec 0024) rely on it.
    */
   listFiles?(instanceDir: string, relDir?: string): Promise<string[]>;
+  /**
+   * Read-only: the SHA-256 (hex) of a file relative to the instance, streamed, or `null` when it
+   * does not exist. Same path-escape guard as {@link readBytes}. Optional so existing
+   * implementations need no change; history and undo (spec 0028) require it.
+   */
+  hashFile?(instanceDir: string, relPath: string): Promise<string | null>;
   /** Build a dry-run plan. Performs no filesystem writes. */
   plan(instanceDir: string, changes: readonly FileChange[]): ChangePlan;
   /** Apply a plan — refuses without `confirm`; backs up before writing when confirmed. */

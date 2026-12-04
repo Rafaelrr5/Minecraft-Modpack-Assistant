@@ -195,6 +195,10 @@ const RELEASE: ObjectSchema = { ...EXPORT, from: str(), releaseDate: str() };
 
 const INSTALL: ObjectSchema = { instancePath: str(true), from: str(), apply: bool(), force: bool() };
 
+const HISTORY: ObjectSchema = { instancePath: str(true), json: bool() };
+
+const UNDO: ObjectSchema = { instancePath: str(true), id: str(), apply: bool(), force: bool(), json: bool() };
+
 const LAUNCH: ObjectSchema = {
   instancePath: str(true),
   apply: bool(),
@@ -270,6 +274,8 @@ const CHANNEL_ARGS: Readonly<Record<IpcChannel, readonly ArgSpec[]>> = {
   [IPC.questsDescribe]: [{ kind: 'text' }, { kind: 'object', schema: QUESTS_OPTIONS }],
   [IPC.kubejs]: [{ kind: 'scriptDefinition' }, { kind: 'object', schema: KUBEJS_OPTIONS }],
   [IPC.kubejsDescribe]: [{ kind: 'text' }, { kind: 'object', schema: KUBEJS_OPTIONS }],
+  [IPC.history]: [{ kind: 'object', schema: HISTORY }],
+  [IPC.undo]: [{ kind: 'object', schema: UNDO }],
 };
 
 /** Every channel the main process is allowed to serve, for registration-time cross-checks. */

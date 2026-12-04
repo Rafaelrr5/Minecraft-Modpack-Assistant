@@ -123,6 +123,7 @@ export async function applyDownload(
 ): Promise<InstallResult> {
   const result = await instanceFs.apply(plan.changePlan, {
     confirm: options.confirm,
+    label: 'install',
     ...(options.backupDir !== undefined ? { backupDir: options.backupDir } : {}),
   });
   const failures = plan.entries

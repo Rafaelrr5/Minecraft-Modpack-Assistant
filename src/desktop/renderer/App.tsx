@@ -30,6 +30,7 @@ import { MigrateScreen } from './screens/MigrateScreen.tsx';
 import { QuestsScreen } from './screens/QuestsScreen.tsx';
 import { ReleaseScreen } from './screens/ReleaseScreen.tsx';
 import { ResolveScreen } from './screens/ResolveScreen.tsx';
+import { TestBootScreen } from './screens/TestBootScreen.tsx';
 import { UpdatesScreen } from './screens/UpdatesScreen.tsx';
 import {
   INITIAL_WORKFLOW,
@@ -48,6 +49,7 @@ export const SCREENS: Readonly<Record<string, (props: { expert: boolean }) => JS
   diagnose: DiagnoseScreen,
   doctor: DoctorScreen,
   history: HistoryScreen,
+  testboot: TestBootScreen,
   quests: QuestsScreen,
   kubejs: KubeJsScreen,
   updates: UpdatesScreen,

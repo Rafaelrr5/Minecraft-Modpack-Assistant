@@ -270,3 +270,52 @@ test('history/undo accept their documented options and refuse anything else', ()
   assert.match(refused(IPC.undo, [{ instancePath: 'C:/p', apply: 'yes' }]), /apply/);
   assert.match(refused(IPC.undo, [{ instancePath: 'C:/p', changePlan: { changes: [] } }]), /changePlan/);
 });
+
+// --- spec 0029: test boot before keep ---
+
+test('build/install/kubejs accept the three test-boot choices and refuse wrong types', () => {
+  const flags = { noTestBoot: true, keepAnyway: false, testTimeLimitSec: 300 };
+  const [build] = ok(IPC.build, [{ ...BUILD_OK, ...flags }]);
+  assert.deepEqual(build, { ...BUILD_OK, ...flags });
+  assert.ok(validateInvocation(IPC.install, [{ instancePath: 'C:/p', apply: true, ...flags }]).ok);
+  assert.ok(validateInvocation(IPC.kubejs, [{ files: [] }, { instancePath: 'C:/p', apply: true, ...flags }]).ok);
+  assert.ok(validateInvocation(IPC.kubejsDescribe, ['add a recipe', { instancePath: 'C:/p', keepAnyway: true }]).ok);
+
+  assert.match(refused(IPC.install, [{ instancePath: 'C:/p', noTestBoot: 'yes' }]), /noTestBoot/);
+  assert.match(refused(IPC.build, [{ ...BUILD_OK, keepAnyway: 1 }]), /keepAnyway/);
+  assert.match(refused(IPC.kubejs, [{ files: [] }, { instancePath: 'C:/p', testTimeLimitSec: '60' }]), /testTimeLimitSec/);
+  assert.match(refused(IPC.install, [{ instancePath: 'C:/p', testTimeLimitSec: -5 }]), /testTimeLimitSec/);
+  assert.match(refused(IPC.install, [{ instancePath: 'C:/p', testTimeLimitSec: 1.5 }]), /testTimeLimitSec/);
+  assert.match(refused(IPC.install, [{ instancePath: 'C:/p', testTimeLimitSec: Number.NaN }]), /testTimeLimitSec/);
+  // The CLI's nested shape is not the wire shape: it is refused, never forwarded.
+  assert.match(refused(IPC.install, [{ instancePath: 'C:/p', testBoot: { keepAnyway: true } }]), /unknown key "testBoot"/);
+  // The flags are for gated writes only — quests (no game load change) does not take them.
+  assert.match(refused(IPC.quests, [{ chapters: [] }, { instancePath: 'C:/p', noTestBoot: true }]), /unknown key "noTestBoot"/);
+});
+
+test('testboot accepts its documented options and refuses anything else', () => {
+  for (const payload of [
+    {},
+    { status: true },
+    { consent: true },
+    { consent: true, yes: true },
+    { withdraw: true },
+    { timeLimitSec: 0 },
+    { timeLimitSec: 600 },
+    { clearCache: true },
+    { instancePath: 'C:/games/pack' },
+  ]) {
+    assert.deepEqual(ok(IPC.testboot, [payload]), [payload]);
+  }
+  assert.match(refused(IPC.testboot, []), /required/);
+  assert.match(refused(IPC.testboot, [{ consent: 'yes' }]), /consent/);
+  assert.match(refused(IPC.testboot, [{ yes: 1 }]), /yes/);
+  assert.match(refused(IPC.testboot, [{ timeLimitSec: -1 }]), /timeLimitSec/);
+  assert.match(refused(IPC.testboot, [{ timeLimitSec: '300' }]), /timeLimitSec/);
+  assert.match(refused(IPC.testboot, [{ instancePath: '' }]), /instancePath/);
+  assert.match(refused(IPC.testboot, [{ instancePath: 42 }]), /instancePath/);
+  // No way to point the settings or the cache somewhere else from the renderer.
+  assert.match(refused(IPC.testboot, [{ settingsFile: 'C:/evil.json' }]), /unknown key "settingsFile"/);
+  assert.match(refused(IPC.testboot, [{ cacheDir: 'C:/Windows' }]), /unknown key "cacheDir"/);
+  assert.match(refused(IPC.testboot, [{ status: true }, { extra: true }]), /at most 1/);
+});

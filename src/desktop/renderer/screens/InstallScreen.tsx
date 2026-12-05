@@ -13,6 +13,13 @@ import type { CapabilityResult, InstallRunDetail } from '../../shared/ipc-contra
 import { ConfirmWrite } from '../components/ConfirmWrite.tsx';
 import { LogStream } from '../components/LogStream.tsx';
 import { Outcome } from '../components/Outcome.tsx';
+import {
+  INITIAL_TEST_BOOT_CHOICES,
+  TestBootChoices,
+  type TestBootChoiceState,
+  TestBootOutcome,
+  testBootFlags,
+} from '../components/TestBoot.tsx';
 import { useWorkflow } from '../workflow.ts';
 
 export interface InstallScreenProps {
@@ -31,6 +38,7 @@ export function InstallScreen({ expert }: InstallScreenProps): JSX.Element {
   const [applied, setApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CapabilityResult<InstallRunDetail> | null>(null);
+  const [testChoices, setTestChoices] = useState<TestBootChoiceState>(INITIAL_TEST_BOOT_CHOICES);
 
   const detail = result?.data;
   const plan = detail?.plan;
@@ -46,7 +54,7 @@ export function InstallScreen({ expert }: InstallScreenProps): JSX.Element {
       const outcome = await window.mpa.install({
         instancePath: workflow.instancePath,
         apply,
-        ...(apply ? { force } : {}),
+        ...(apply ? { force, ...testBootFlags(testChoices) } : {}),
       });
       setResult(outcome);
       if (apply) {
@@ -111,6 +119,7 @@ export function InstallScreen({ expert }: InstallScreenProps): JSX.Element {
           Download and install…
         </button>
       </div>
+      <TestBootChoices value={testChoices} onChange={setTestChoices} expert={expert} disabled={busy} />
       {!hasInstance && <p className="hint">Enter the instance folder to continue.</p>}
       {hasInstance && !previewed && (
         <p className="hint">Check first — installing is only offered once you have seen the list.</p>
@@ -210,7 +219,9 @@ export function InstallScreen({ expert }: InstallScreenProps): JSX.Element {
         />
       )}
 
-      {!applied && previewed && !confirming && failed.length === 0 && detail?.result === undefined && (
+      {detail?.testBoot !== undefined && <TestBootOutcome result={detail.testBoot} expert={expert} />}
+
+      {!applied && previewed && !confirming && failed.length === 0 && detail?.result === undefined && detail?.testBoot === undefined && (
         <Outcome
           tone="ok"
           headline="Everything checked out — nothing has been downloaded to your instance yet."

@@ -21,7 +21,8 @@ function statusMark(entry: JarEntry): string {
   }
 }
 
-export function renderInstallPlan(plan: InstallPlan): string {
+/** `applying`: the caller writes next, so the dry-run footer would be false (it is left out). */
+export function renderInstallPlan(plan: InstallPlan, options: { readonly applying?: boolean } = {}): string {
   const download = plan.entries.filter((e) => e.status === 'downloaded');
   const skipped = plan.entries.filter((e) => e.status === 'skipped');
   const failed = plan.entries.filter((e) => e.status === 'failed');
@@ -50,7 +51,7 @@ export function renderInstallPlan(plan: InstallPlan): string {
         `A backup is taken before any write; re-run with --apply --force to proceed.`,
     );
   }
-  lines.push('  Dry-run — nothing downloaded to disk. Re-run with --apply to write.');
+  if (options.applying !== true) lines.push('  Dry-run — nothing downloaded to disk. Re-run with --apply to write.');
   return `${lines.join('\n')}\n`;
 }
 

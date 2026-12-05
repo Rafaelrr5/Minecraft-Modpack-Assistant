@@ -24,6 +24,7 @@ export interface DiagnoseScreenProps {
 /** Turn a core crash category into the sentence a beginner needs. */
 const CATEGORY_LABEL: Readonly<Record<string, string>> = {
   'missing-dependency': 'A mod is missing something it needs',
+  'wrong-game-version': 'A mod is built for another Minecraft version',
   'mixin-apply': 'Two mods are trying to change the same code',
   'out-of-memory': 'The game ran out of memory',
   'wrong-java': 'The wrong Java version is being used',

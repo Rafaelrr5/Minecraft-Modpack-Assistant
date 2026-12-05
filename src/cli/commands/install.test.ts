@@ -85,6 +85,7 @@ test('install --apply downloads, verifies, and writes the exact jar bytes (AC-1)
 
   assert.equal(code, 0);
   assert.match(out, /Applied — wrote 1 jar/);
+  assert.doesNotMatch(out, /Dry-run — nothing downloaded/, 'an applying install never claims it wrote nothing');
   const onDisk = new Uint8Array(await readFile(path.join(dir, 'mods', 'sodium.jar')));
   assert.deepEqual(onDisk, SODIUM_BYTES, 'the verified bytes land in mods/ verbatim');
 });

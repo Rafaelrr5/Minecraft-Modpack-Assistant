@@ -15,6 +15,7 @@ import {
   type InstanceFs,
   type JarTransport,
   type PackFormat,
+  type TestBootResult,
   applyDownload,
   planDownload,
   renderInstallPlan,
@@ -23,6 +24,8 @@ import {
 import { createJarTransport } from '../../integration/download/index.ts';
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { PackwizFormat } from '../../integration/packwiz/index.ts';
+import { type GateStep, type TestBootFlags, type TestBootPorts, readLaunchProfile, testBootStep } from './testboot-gate.ts';
+import { realTestBootPorts } from './testboot-ports.ts';
 
 export interface InstallOptions {
   /** The instance to install jars into — also the packwiz source unless `from` is given (required). */
@@ -33,12 +36,16 @@ export interface InstallOptions {
   readonly apply?: boolean;
   /** Required in addition to --apply when a jar would overwrite an existing, differing file. */
   readonly force?: boolean;
+  /** Test-boot choices (spec 0029). */
+  readonly testBoot?: TestBootFlags;
 }
 
 /** Ports the install needs; injectable so the command is testable without real disk/network. */
 export interface InstallPorts {
   readonly packFormat: PackFormat;
   readonly instanceFs: InstanceFs;
+  /** When present, the jars are test-booted before they are written (spec 0029). */
+  readonly testBoot?: TestBootPorts;
 }
 
 /**
@@ -52,6 +59,8 @@ export interface InstallRunDetail {
   readonly result?: InstallResult;
   /** True when apply was refused because the plan overwrites files and `force` was not given. */
   readonly refusedForce?: boolean;
+  /** The test boot that ran before the apply (spec 0029). */
+  readonly testBoot?: TestBootResult;
 }
 
 /** Read pinned state → plan (fetch + verify) → render → (optionally) apply. Returns an exit code. */
@@ -65,7 +74,7 @@ export async function runInstall(
   const state = await ports.packFormat.readPack(options.from ?? options.instancePath);
 
   const plan = await planDownload(state, options.instancePath, transport, ports.instanceFs);
-  write(renderInstallPlan(plan));
+  write(renderInstallPlan(plan, { applying: options.apply === true }));
 
   if (!options.apply) {
     onDetail?.({ plan });
@@ -81,8 +90,29 @@ export async function runInstall(
     return 1;
   }
 
-  const result = await applyDownload(plan, ports.instanceFs, { confirm: true });
-  onDetail?.({ plan, result });
+  let gate: GateStep | undefined;
+  if (ports.testBoot && plan.changePlan.changes.length > 0) {
+    gate = await testBootStep({
+      ports: ports.testBoot,
+      instanceFs: ports.instanceFs,
+      gameDir: options.instancePath,
+      changes: plan.changePlan.changes,
+      profile: await readLaunchProfile(ports.instanceFs, options.instancePath),
+      state,
+      flags: options.testBoot ?? {},
+      write,
+    });
+    if (!gate.apply) {
+      onDetail?.({ plan, testBoot: gate.result });
+      return 1; // the test failed: nothing was written (spec 0029 FR-1)
+    }
+  }
+
+  const result = await applyDownload(plan, ports.instanceFs, {
+    confirm: true,
+    ...(gate?.record ? { testBoot: gate.record } : {}),
+  });
+  onDetail?.({ plan, result, ...(gate ? { testBoot: gate.result } : {}) });
   write(renderInstallResult(result));
   return result.applied && !plan.hasFailures ? 0 : 1;
 }
@@ -92,7 +122,7 @@ export async function runInstallCli(options: InstallOptions): Promise<number> {
   return runInstall(
     options,
     createJarTransport(),
-    { packFormat: new PackwizFormat(), instanceFs: new GuardedInstanceFs() },
+    { packFormat: new PackwizFormat(), instanceFs: new GuardedInstanceFs(), testBoot: realTestBootPorts() },
     (text) => process.stdout.write(text),
   );
 }

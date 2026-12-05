@@ -46,6 +46,8 @@ Commands:
   history           List every change the assistant made to a pack, newest first — read-only.
   undo              Put a pack back exactly as it was before a change (the newest by default).
                     Preview by default; writes only with --apply (and is itself undoable).
+  testboot          Test a pack by starting it without a window; turn automatic test boots on/off.
+                    When on, build/install/kubejs only keep a change if the pack still starts.
   doctor            Check your environment (Node, Java, game instance) — read-only.
   help              Show this overview.
   version           Print the version.
@@ -99,6 +101,19 @@ Options for 'install':
   --from <dir>      Read the pinned pack (mod list + hashes) from this packwiz tree instead.
   --apply           Download + write the verified jars (otherwise dry-run, the default).
   --force           Required with --apply to replace an existing jar whose bytes differ.
+
+Test boots (build, install, kubejs — with --apply, once turned on via 'mpa testboot --consent'):
+  --no-test-boot    Apply this change without testing it (recorded as "not tested").
+  --keep-anyway     Apply even if the test boot fails or times out (recorded as such).
+  --test-time-limit <s>  Time limit for this test boot, in seconds.
+
+Options for 'testboot':
+  --status          Show whether test boots are on and their time limit (the default).
+  --consent         Show what turning test boots on means; add --yes to turn them on.
+  --withdraw        Turn test boots off.
+  --instance <dir>  Test this pack now, without changing it.
+  --time-limit <s>  Set the test-boot time limit (0 = automatic).
+  --clear-cache     Remove every test-boot download and test area.
 
 Options for 'history':
   --instance <dir>  The pack whose changes to list (required).

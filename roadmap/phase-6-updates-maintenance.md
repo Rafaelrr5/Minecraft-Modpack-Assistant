@@ -56,6 +56,10 @@ CurseForge update feeds at scale (Phase 8).
   assistant writes is recorded and can be undone byte-for-byte (`history` / `undo`, desktop History
   screen); the way back that maintenance changes (and `0027` tuning) rely on. Core module
   `src/core/history/`; scope set by [ADR 0010](../docs/decisions/0010-built-in-scope-pack-safety.md).
+- [`0029-test-boot-before-keep`](../specs/0029-test-boot-before-keep/spec.md) ✅ — a change that
+  alters what the game loads is test-booted headless (HeadlessMC, [ADR 0011](../docs/decisions/0011-test-boot-runner-downloads-game-files.md))
+  and kept only if the pack reaches a world; a failure leaves everything unchanged and names the mod.
+  Core `src/core/testboot/`, adapter `src/integration/testboot/`; `testboot` CLI + desktop screen.
 
 ## 6. Dependencies
 

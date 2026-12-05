@@ -14,6 +14,7 @@ import { parseCrashLog } from './ingest.ts';
 import { detectOutOfMemory } from './detectors/out-of-memory.ts';
 import { detectWrongJava } from './detectors/wrong-java.ts';
 import { detectMissingDependency } from './detectors/missing-dependency.ts';
+import { detectWrongGameVersion } from './detectors/wrong-game-version.ts';
 import { detectMixinApply } from './detectors/mixin-apply.ts';
 import { detectInvalidSide } from './detectors/invalid-side.ts';
 import { detectGenericModException } from './detectors/generic-mod-exception.ts';
@@ -31,6 +32,7 @@ import type {
 const RANK_ORDER: readonly CrashCategory[] = [
   'wrong-java',
   'out-of-memory',
+  'wrong-game-version',
   'missing-dependency',
   'mixin-apply',
   'invalid-side',
@@ -103,6 +105,7 @@ export function runDiagnosis(input: DiagnosisInput, options: DiagnoseOptions = {
   const detected = [
     ...detectWrongJava(parsed, ctx),
     ...detectOutOfMemory(parsed, ctx),
+    ...detectWrongGameVersion(parsed, ctx),
     ...detectMissingDependency(parsed, ctx),
     ...detectMixinApply(parsed, ctx),
     ...detectInvalidSide(parsed, ctx),

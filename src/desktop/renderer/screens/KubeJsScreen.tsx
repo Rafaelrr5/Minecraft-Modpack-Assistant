@@ -23,6 +23,13 @@ import type {
 import { ConfirmWrite } from '../components/ConfirmWrite.tsx';
 import { LogStream } from '../components/LogStream.tsx';
 import { Outcome } from '../components/Outcome.tsx';
+import {
+  INITIAL_TEST_BOOT_CHOICES,
+  TestBootChoices,
+  type TestBootChoiceState,
+  TestBootOutcome,
+  testBootFlags,
+} from '../components/TestBoot.tsx';
 import { useWorkflow } from '../workflow.ts';
 
 export interface KubeJsScreenProps {
@@ -63,6 +70,7 @@ export function KubeJsScreen({ expert }: KubeJsScreenProps): JSX.Element {
   const [applied, setApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CapabilityResult<KubeJsRunDetail> | null>(null);
+  const [testChoices, setTestChoices] = useState<TestBootChoiceState>(INITIAL_TEST_BOOT_CHOICES);
 
   const namespaces = workflow.include
     .split(',')
@@ -86,7 +94,7 @@ export function KubeJsScreen({ expert }: KubeJsScreenProps): JSX.Element {
         instancePath: workflow.instancePath,
         ...(namespaces.length > 0 ? { namespaces } : {}),
         ...(questDefinition !== undefined ? { questDefinition } : {}),
-        ...(apply ? { apply: true, force } : {}),
+        ...(apply ? { apply: true, force, ...testBootFlags(testChoices) } : {}),
       };
       let outcome: CapabilityResult<KubeJsRunDetail>;
       if (mode === 'describe') {
@@ -201,6 +209,7 @@ export function KubeJsScreen({ expert }: KubeJsScreenProps): JSX.Element {
           Write into the instance…
         </button>
       </div>
+      <TestBootChoices value={testChoices} onChange={setTestChoices} expert={expert} disabled={busy} />
       {!hasInstance && <p className="hint">Enter the instance folder to continue.</p>}
       {hasInstance && !hasInput && (
         <p className="hint">
@@ -290,7 +299,9 @@ export function KubeJsScreen({ expert }: KubeJsScreenProps): JSX.Element {
         />
       )}
 
-      {result && previewed && !applied && !confirming && plan !== undefined && (
+      {detail?.testBoot !== undefined && <TestBootOutcome result={detail.testBoot} expert={expert} />}
+
+      {result && previewed && !applied && !confirming && plan !== undefined && detail?.testBoot === undefined && (
         <Outcome
           tone="ok"
           headline="These scripts parse cleanly — nothing has been written yet."

@@ -15,6 +15,8 @@ import { type OrchestrateOptions, runOrchestrateCli } from './commands/orchestra
 import { type BuildOptions, runBuildCli } from './commands/build.ts';
 import { type InstallOptions, runInstallCli } from './commands/install.ts';
 import { runHistoryCli, runUndoCli } from './commands/history.ts';
+import { runTestBootCli } from './commands/testboot.ts';
+import type { TestBootFlags } from './commands/testboot-gate.ts';
 import { type LaunchCommandOptions, runLaunchCli } from './commands/launch.ts';
 import { type LaunchableOptions, runLaunchableCli } from './commands/launchable.ts';
 import { type ExportOptions, runExportCli } from './commands/export.ts';
@@ -25,6 +27,20 @@ import { type KubeJsOptions, runKubeJsCli } from './commands/kubejs.ts';
 import { type UpdatesOptions, runUpdatesCli } from './commands/updates.ts';
 import { type MigrateOptions, runMigrateCli } from './commands/migrate.ts';
 import { parseAssistantArgs, runAssistantCli } from './commands/assistant.ts';
+
+/** The test-boot flags shared by `build`, `install` and `kubejs` (spec 0029). */
+function testBootFlags(values: {
+  readonly 'no-test-boot'?: boolean;
+  readonly 'keep-anyway'?: boolean;
+  readonly 'test-time-limit'?: string;
+}): TestBootFlags {
+  const limit = values['test-time-limit'] !== undefined ? Number(values['test-time-limit']) : undefined;
+  return {
+    ...(values['no-test-boot'] ? { noTestBoot: true } : {}),
+    ...(values['keep-anyway'] ? { keepAnyway: true } : {}),
+    ...(limit !== undefined && Number.isFinite(limit) && limit > 0 ? { testTimeLimitSec: limit } : {}),
+  };
+}
 
 /**
  * Run one CLI invocation. A mistyped or misplaced option is a usage error with a plain message and
@@ -159,6 +175,9 @@ async function runCommand(argv: readonly string[]): Promise<number> {
         apply: { type: 'boolean', default: false },
         force: { type: 'boolean', default: false },
         'allow-unsupported': { type: 'boolean', default: false },
+        'no-test-boot': { type: 'boolean', default: false },
+        'keep-anyway': { type: 'boolean', default: false },
+        'test-time-limit': { type: 'string' },
       },
       allowPositionals: false,
     });
@@ -198,6 +217,7 @@ async function runCommand(argv: readonly string[]): Promise<number> {
       apply: values.apply === true,
       force: values.force === true,
       allowUnsupported: values['allow-unsupported'] === true,
+      testBoot: testBootFlags(values),
     };
     return runBuildCli(options);
   }
@@ -210,6 +230,9 @@ async function runCommand(argv: readonly string[]): Promise<number> {
         from: { type: 'string' },
         apply: { type: 'boolean', default: false },
         force: { type: 'boolean', default: false },
+        'no-test-boot': { type: 'boolean', default: false },
+        'keep-anyway': { type: 'boolean', default: false },
+        'test-time-limit': { type: 'string' },
       },
       allowPositionals: false,
     });
@@ -226,8 +249,34 @@ async function runCommand(argv: readonly string[]): Promise<number> {
       ...(values.from !== undefined ? { from: values.from } : {}),
       apply: values.apply === true,
       force: values.force === true,
+      testBoot: testBootFlags(values),
     };
     return runInstallCli(options);
+  }
+
+  if (command === 'testboot') {
+    const { values } = parseArgs({
+      args: [...rest],
+      options: {
+        instance: { type: 'string' },
+        status: { type: 'boolean', default: false },
+        consent: { type: 'boolean', default: false },
+        yes: { type: 'boolean', default: false },
+        withdraw: { type: 'boolean', default: false },
+        'time-limit': { type: 'string' },
+        'clear-cache': { type: 'boolean', default: false },
+      },
+      allowPositionals: false,
+    });
+    return runTestBootCli({
+      ...(values.instance !== undefined ? { instancePath: values.instance } : {}),
+      status: values.status === true,
+      consent: values.consent === true,
+      yes: values.yes === true,
+      withdraw: values.withdraw === true,
+      ...(values['time-limit'] !== undefined ? { timeLimitSec: Number(values['time-limit']) } : {}),
+      clearCache: values['clear-cache'] === true,
+    });
   }
 
   if (command === 'history') {
@@ -562,6 +611,9 @@ async function runCommand(argv: readonly string[]): Promise<number> {
         apply: { type: 'boolean', default: false },
         force: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
+        'no-test-boot': { type: 'boolean', default: false },
+        'keep-anyway': { type: 'boolean', default: false },
+        'test-time-limit': { type: 'string' },
       },
       allowPositionals: false,
     });
@@ -593,6 +645,7 @@ async function runCommand(argv: readonly string[]): Promise<number> {
       apply: values.apply === true,
       force: values.force === true,
       json: values.json === true,
+      testBoot: testBootFlags(values),
     };
     return runKubeJsCli(options);
   }

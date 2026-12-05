@@ -13,7 +13,7 @@
  * the disk only through the `InstanceFs` port. An unverified jar never enters the plan (FR-1/P3).
  */
 import type { PackState } from '../domain/index.ts';
-import type { FileChange, InstanceFs, JarTransport, Logger } from '../ports/index.ts';
+import type { ChangeTestResult, FileChange, InstanceFs, JarTransport, Logger } from '../ports/index.ts';
 import { type InstallPlan, type InstallResult, type JarEntry, MODS_DIR } from './types.ts';
 import { hashBytes } from './verify.ts';
 
@@ -118,13 +118,14 @@ export async function planDownload(
 export async function applyDownload(
   plan: InstallPlan,
   instanceFs: InstanceFs,
-  options: { readonly confirm: boolean; readonly backupDir?: string },
+  options: { readonly confirm: boolean; readonly backupDir?: string; readonly testBoot?: ChangeTestResult },
   logger?: Logger,
 ): Promise<InstallResult> {
   const result = await instanceFs.apply(plan.changePlan, {
     confirm: options.confirm,
     label: 'install',
     ...(options.backupDir !== undefined ? { backupDir: options.backupDir } : {}),
+    ...(options.testBoot ? { testBoot: options.testBoot } : {}),
   });
   const failures = plan.entries
     .filter((e) => e.status === 'failed')

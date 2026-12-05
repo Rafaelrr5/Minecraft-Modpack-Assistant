@@ -20,6 +20,23 @@ export function describeChange(entry: ChangeEntry, history: ChangeHistory): stri
   return target?.kind === 'change' ? `undo of “${describeChange(target.entry, history)}”` : entry.label;
 }
 
+/** How a change was tested before it was kept (spec 0029 FR-14); older entries read "not tested". */
+export function describeTest(entry: ChangeEntry): string {
+  const t = entry.testBoot;
+  if (!t) return 'not tested';
+  if (t.keptDespiteFailure) return 'kept despite a failed test';
+  switch (t.outcome) {
+    case 'passed':
+      return 'tested: started a world';
+    case 'partial':
+      return `partly tested${t.excluded && t.excluded.length > 0 ? ` (left out: ${t.excluded.join(', ')})` : ''}`;
+    case 'skipped':
+      return 'not tested (skipped)';
+    default:
+      return 'not tested';
+  }
+}
+
 export function renderHistory(history: ChangeHistory): string {
   const lines = [`Change history for: ${history.instanceDir}`];
   if (history.items.length === 0) {
@@ -37,7 +54,7 @@ export function renderHistory(history: ChangeHistory): string {
             ? 'can be undone'
             : `cannot be undone (${item.reason ?? 'incomplete'})`;
       lines.push(
-        `  ${item.id}  ${describeChange(entry, history).padEnd(12)} ${when(entry.createdAt)}  ${entry.files.length} file(s), ${state}${interrupted}`,
+        `  ${item.id}  ${describeChange(entry, history).padEnd(12)} ${when(entry.createdAt)}  ${entry.files.length} file(s), ${describeTest(entry)}, ${state}${interrupted}`,
       );
     } else if (item.kind === 'legacy') {
       lines.push(`  ${item.id}  (old backup, ${item.fileCount} file(s), no record — restore by hand from ${item.path})`);

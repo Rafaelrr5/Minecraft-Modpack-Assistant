@@ -6,7 +6,8 @@
  */
 import type { BuildPlan, BuildResult } from './types.ts';
 
-export function renderBuildPlan(plan: BuildPlan): string {
+/** `applying`: the caller writes next, so the dry-run footer would be false (it is left out). */
+export function renderBuildPlan(plan: BuildPlan, options: { readonly applying?: boolean } = {}): string {
   const { launchProfile: lp, changes, destructive, instanceDir } = plan;
   const overwrites = changes.filter((c) => c.overwrite);
 
@@ -28,7 +29,7 @@ export function renderBuildPlan(plan: BuildPlan): string {
   } else {
     lines.push('  No existing files are overwritten (all additive).');
   }
-  lines.push('  Dry-run — nothing written. Re-run with --apply to write.');
+  if (options.applying !== true) lines.push('  Dry-run — nothing written. Re-run with --apply to write.');
   return `${lines.join('\n')}\n`;
 }
 

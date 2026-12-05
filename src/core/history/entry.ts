@@ -6,6 +6,7 @@ import {
   CHANGE_ENTRY_SCHEMA,
   type ChangeEntry,
   type ChangeFileRecord,
+  type ChangeTestResult,
   type FileState,
 } from '../ports/instance-fs.ts';
 
@@ -31,6 +32,29 @@ function parseState(value: unknown): FileState | null {
     return { present: true, sha256: value.sha256 };
   }
   return null;
+}
+
+const TEST_OUTCOMES: readonly ChangeTestResult['outcome'][] = [
+  'passed',
+  'partial',
+  'untestable',
+  'not-available',
+  'skipped',
+  'failed',
+  'timed-out',
+];
+
+/** The optional test-boot result (spec 0029 FR-14); an unreadable one is dropped, not fatal. */
+function parseTestBoot(value: unknown): ChangeTestResult | undefined {
+  if (!isRecord(value) || !TEST_OUTCOMES.includes(value.outcome as ChangeTestResult['outcome'])) return undefined;
+  return {
+    outcome: value.outcome as ChangeTestResult['outcome'],
+    ...(value.keptDespiteFailure === true ? { keptDespiteFailure: true } : {}),
+    ...(typeof value.durationMs === 'number' && value.durationMs >= 0 ? { durationMs: value.durationMs } : {}),
+    ...(Array.isArray(value.excluded) && value.excluded.every((e) => typeof e === 'string')
+      ? { excluded: value.excluded as string[] }
+      : {}),
+  };
 }
 
 /** Validate an entry's JSON text field by field. */
@@ -67,6 +91,7 @@ export function parseChangeEntry(text: string): ParsedEntry {
   if (!Array.isArray(raw.createdDirs) || !raw.createdDirs.every(isSafeRelPath)) {
     return { ok: false, reason: 'the change record has an invalid folder list' };
   }
+  const testBoot = parseTestBoot(raw.testBoot);
   return {
     ok: true,
     entry: {
@@ -77,6 +102,7 @@ export function parseChangeEntry(text: string): ParsedEntry {
       status: raw.status,
       files,
       createdDirs: [...raw.createdDirs],
+      ...(testBoot ? { testBoot } : {}),
     },
   };
 }

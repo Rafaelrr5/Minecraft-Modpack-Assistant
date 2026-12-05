@@ -16,6 +16,9 @@ export const detectMissingDependency: CrashDetector = (log, ctx): readonly Diagn
   const forgeNamed = scan(log, /Mod ID:\s*['"]([\w.-]+)['"]/i);
 
   if (!mandatory && !fabricNamed && !forgeNamed) return [];
+  // "Incompatible mods found!" caused only by a wrong-Minecraft-version mod is not a missing
+  // dependency; the wrong-game-version detector names it (spec 0029 FR-16).
+  if (!fabricNamed && !forgeNamed && scan(log, /but only the wrong version is present/i)) return [];
 
   const named = fabricNamed ?? forgeNamed;
   const dependency = named?.groups[1]?.trim();

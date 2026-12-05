@@ -150,6 +150,10 @@ export async function runLaunchable(
 
   const result = await applyLaunchable(plan, ports.instanceFs, { confirm: true });
   write(renderLaunchableResult(result, { json: options.json === true }));
+  if (result.applied && options.json !== true) {
+    // Spec 0029 FR-2 (amended): a launcher copy of an already-built pack is not test-booted again.
+    write('Not re-tested: this copies a pack that is tested when it is built and installed (spec 0029).\n');
+  }
   return result.applied ? 0 : 1;
 }
 

@@ -69,15 +69,15 @@ src/                           Application code
     domain/                    Core domain model (MinecraftVersion, Loader, Mod, Modpack, Conflict, PackState, …)
     ports/                     Interfaces the core depends on (Logger, ChatModel, InstanceFs,
                                JarTransport, GameLauncher, LogAnalysisProvider, LoaderVersionProvider,
-                               ModSourceProvider, PackFormat, ScriptValidator)
+                               ModSourceProvider, PackFormat, ScriptValidator, TestBootRunner)
     One directory per capability, each owned by its spec — read the spec, not this line:
     discovery/ 0001 · requirements/ 0002 · orchestration/ 0006 · conflicts/ 0007 · build/ 0008 ·
     crash-diagnosis/ 0010 · quests/ 0011 · scripts/ 0012 · updates/ 0013 · migration/ 0014 ·
     export/ 0015 · release/ 0016 · assistant/ 0017 · install/ 0018 · launch/ 0019 · authoring/ 0020 ·
-    history/ 0028
+    history/ 0028 · testboot/ 0029
   integration/                 Adapters implementing the ports — logging · instance-fs · modrinth ·
                                nvidia · google · mclogs · packwiz · download · launcher ·
-                               loader-versions · script-validator · packaging
+                               loader-versions · script-validator · packaging · testboot
   cli/                         Thin CLI adapter (see the command list under `help`, or `docs/`)
   desktop/                     Electron adapter (spec 0022) — second UI over the SAME core (ADR 0008)
     services.ts                Electron-FREE composition root (covered by `npm run check`)

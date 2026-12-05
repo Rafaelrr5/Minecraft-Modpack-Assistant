@@ -14,11 +14,18 @@
  * here, and is deliberately not duplicated in the UI.
  */
 import { useState } from 'react';
-import type { BuildOptions, CapabilityResult } from '../../shared/ipc-contract.ts';
+import type { BuildCallOptions, BuildRunDetail, CapabilityResult } from '../../shared/ipc-contract.ts';
 import { EXIT_BLOCKED } from '../../shared/ipc-contract.ts';
 import { ConfirmWrite } from '../components/ConfirmWrite.tsx';
 import { LogStream } from '../components/LogStream.tsx';
 import { Outcome } from '../components/Outcome.tsx';
+import {
+  INITIAL_TEST_BOOT_CHOICES,
+  TestBootChoices,
+  type TestBootChoiceState,
+  TestBootOutcome,
+  testBootFlags,
+} from '../components/TestBoot.tsx';
 import { useWorkflow } from '../workflow.ts';
 
 const LOADERS = ['neoforge', 'forge', 'fabric', 'quilt'] as const;
@@ -37,16 +44,17 @@ export function BuildScreen({ expert }: BuildScreenProps): JSX.Element {
   const [previewed, setPreviewed] = useState(false);
   const [applied, setApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<CapabilityResult | null>(null);
+  const [result, setResult] = useState<CapabilityResult<BuildRunDetail> | null>(null);
+  const [testChoices, setTestChoices] = useState<TestBootChoiceState>(INITIAL_TEST_BOOT_CHOICES);
 
   const modList = workflow.include
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const baseOptions = (): BuildOptions => ({
+  const baseOptions = (): BuildCallOptions => ({
     minecraft: workflow.minecraft,
-    loader: workflow.loader as BuildOptions['loader'],
+    loader: workflow.loader as BuildCallOptions['loader'],
     ...(loaderVersion !== '' ? { loaderVersion } : {}),
     include: modList,
     instancePath: workflow.instancePath,
@@ -60,7 +68,7 @@ export function BuildScreen({ expert }: BuildScreenProps): JSX.Element {
       const outcome = await window.mpa.build({
         ...baseOptions(),
         apply,
-        ...(apply ? { force } : {}),
+        ...(apply ? { force, ...testBootFlags(testChoices) } : {}),
       });
       setResult(outcome);
       if (apply) {
@@ -86,6 +94,8 @@ export function BuildScreen({ expert }: BuildScreenProps): JSX.Element {
   // The distribution gate (spec 0023): the core refused this set. Until it is re-previewed clean,
   // the UI offers no confirmation at all — a blocked pack has no write path (FR-5).
   const blocked = result?.exitCode === EXIT_BLOCKED;
+  // The same structured test-boot result the Install and KubeJS screens show (spec 0029 AC-25).
+  const testBoot = result?.data?.testBoot ?? null;
 
   return (
     <div className="screen">
@@ -167,6 +177,7 @@ export function BuildScreen({ expert }: BuildScreenProps): JSX.Element {
           Write to instance…
         </button>
       </div>
+      <TestBootChoices value={testChoices} onChange={setTestChoices} expert={expert} disabled={busy} />
       {!hasInstance && <p className="hint">Enter the instance folder to continue.</p>}
       {!hasMods && <p className="hint">Add at least one mod.</p>}
       {hasInstance && hasMods && !previewed && (
@@ -207,7 +218,9 @@ export function BuildScreen({ expert }: BuildScreenProps): JSX.Element {
         </section>
       )}
 
-      {result && !applied && previewed && result.exitCode === 0 && !confirming && (
+      {testBoot !== null && <TestBootOutcome result={testBoot} expert={expert} />}
+
+      {result && !applied && previewed && result.exitCode === 0 && !confirming && testBoot === null && (
         <Outcome
           tone="ok"
           headline="This is a preview — nothing was written."

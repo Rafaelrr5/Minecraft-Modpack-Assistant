@@ -13,6 +13,7 @@ export * from './render.ts';
 export { detectOutOfMemory } from './detectors/out-of-memory.ts';
 export { detectWrongJava } from './detectors/wrong-java.ts';
 export { detectMissingDependency } from './detectors/missing-dependency.ts';
+export { detectWrongGameVersion, parseWrongGameVersions } from './detectors/wrong-game-version.ts';
 export { detectMixinApply } from './detectors/mixin-apply.ts';
 export { detectInvalidSide } from './detectors/invalid-side.ts';
 export { detectGenericModException } from './detectors/generic-mod-exception.ts';

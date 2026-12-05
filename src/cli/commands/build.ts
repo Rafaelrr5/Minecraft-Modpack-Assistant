@@ -9,15 +9,18 @@
  */
 import {
   type InstanceFs,
+  type JarTransport,
   type LoaderVersionProvider,
   type ModSourceProvider,
   type PackFormat,
   type RequirementsTarget,
+  type TestBootResult,
   EXIT_BLOCKED,
   assembleBuild,
   applyInstall,
   blockingIssues,
   isBlocked,
+  planDownload,
   planInstall,
   predictRequirements,
   renderBlockedReport,
@@ -31,7 +34,10 @@ import { createModrinthProvider } from '../../integration/modrinth/index.ts';
 import { createOfficialLoaderVersions } from '../../integration/loader-versions/official-loader-versions.ts';
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { PackwizFormat } from '../../integration/packwiz/index.ts';
+import { createJarTransport } from '../../integration/download/index.ts';
 import { briefFromOptions, type OrchestrateOptions } from './orchestrate.ts';
+import { type GateStep, type TestBootFlags, type TestBootPorts, testBootStep } from './testboot-gate.ts';
+import { realTestBootPorts } from './testboot-ports.ts';
 
 export interface BuildOptions extends OrchestrateOptions {
   /** Where to build the instance (required). */
@@ -45,6 +51,8 @@ export interface BuildOptions extends OrchestrateOptions {
    * instance is stamped UNSUPPORTED and may not launch.
    */
   readonly allowUnsupported?: boolean;
+  /** Test-boot choices (spec 0029). */
+  readonly testBoot?: TestBootFlags;
 }
 
 /** Ports the build needs; injectable so the command is testable without real disk/network. */
@@ -52,6 +60,20 @@ export interface BuildPorts {
   readonly loaderVersions?: LoaderVersionProvider;
   readonly packFormat: PackFormat;
   readonly instanceFs: InstanceFs;
+  /**
+   * When present (with `transport`), the request is test-booted before anything is written: the
+   * new pack description plus the jars `install` would write, together (spec 0029 FR-1).
+   */
+  readonly testBoot?: TestBootPorts;
+  readonly transport?: JarTransport;
+}
+
+/** Structured outcome for a GUI (spec 0022 FR-2): facts it cannot recover from rendered text. */
+export interface BuildRunDetail {
+  /** The test boot that ran before the apply (spec 0029). */
+  readonly testBoot?: TestBootResult;
+  /** True once the build was written. */
+  readonly applied?: boolean;
 }
 
 /** Resolve → predict → assemble → plan → (optionally) apply. Returns a process exit code. */
@@ -60,6 +82,7 @@ export async function runBuild(
   provider: ModSourceProvider,
   ports: BuildPorts,
   write: (text: string) => void,
+  onDetail?: (detail: BuildRunDetail) => void,
 ): Promise<number> {
   const brief = briefFromOptions(options);
   const result = await resolveModpack(
@@ -112,7 +135,7 @@ export async function runBuild(
   }
 
   const plan = planInstall(artifacts, options.instancePath, ports.instanceFs, existing);
-  write(renderBuildPlan(plan));
+  write(renderBuildPlan(plan, { applying: options.apply === true }));
 
   if (!options.apply) return 0; // dry-run by default (AC-3)
 
@@ -124,8 +147,37 @@ export async function runBuild(
     return 1;
   }
 
-  const applyResult = await applyInstall(plan, ports.instanceFs, { confirm: true });
+  let gate: GateStep | undefined;
+  if (ports.testBoot && ports.transport) {
+    // The request is "this pack": its description and the jars that make it loadable, tested
+    // together, before either is written (spec 0029 FR-1). Only the description is written here;
+    // `install` writes the same jars next and reuses this boot's result.
+    const jars = await planDownload(result.packState, options.instancePath, ports.transport, ports.instanceFs);
+    if (jars.hasFailures) {
+      write(`⚠ ${jars.entries.filter((e) => e.status === 'failed').length} jar(s) could not be fetched; the test boot runs without them.\n`);
+    }
+    gate = await testBootStep({
+      ports: ports.testBoot,
+      instanceFs: ports.instanceFs,
+      gameDir: options.instancePath,
+      changes: [...plan.changePlan.changes, ...jars.changePlan.changes],
+      profile: plan.launchProfile,
+      state: result.packState,
+      flags: options.testBoot ?? {},
+      write,
+    });
+    if (!gate.apply) {
+      onDetail?.({ testBoot: gate.result, applied: false });
+      return 1; // the test failed: nothing was written (spec 0029 FR-1)
+    }
+  }
+
+  const applyResult = await applyInstall(plan, ports.instanceFs, {
+    confirm: true,
+    ...(gate?.record ? { testBoot: gate.record } : {}),
+  });
   write(renderBuildResult(applyResult));
+  onDetail?.({ applied: applyResult.applied, ...(gate ? { testBoot: gate.result } : {}) });
   return applyResult.applied ? 0 : 1;
 }
 
@@ -134,7 +186,13 @@ export async function runBuildCli(options: BuildOptions): Promise<number> {
   return runBuild(
     options,
     createModrinthProvider(),
-    { packFormat: new PackwizFormat(), instanceFs: new GuardedInstanceFs(), loaderVersions: createOfficialLoaderVersions() },
+    {
+      packFormat: new PackwizFormat(),
+      instanceFs: new GuardedInstanceFs(),
+      loaderVersions: createOfficialLoaderVersions(),
+      testBoot: realTestBootPorts(),
+      transport: createJarTransport(),
+    },
     (text) => process.stdout.write(text),
   );
 }

@@ -39,7 +39,7 @@ import { createMcLogsAnalysisProvider } from '../integration/mclogs/index.ts';
 
 import { renderDoctor, runDoctor } from '../cli/commands/doctor.ts';
 import { type OrchestrateDeps, type OrchestrateRunDetail, runOrchestrate } from '../cli/commands/orchestrate.ts';
-import { runBuild } from '../cli/commands/build.ts';
+import { type BuildRunDetail, runBuild } from '../cli/commands/build.ts';
 import { type InstallRunDetail, runInstall } from '../cli/commands/install.ts';
 import { type UndoRunDetail, runHistory, runUndo } from '../cli/commands/history.ts';
 import type { ChangeHistory } from '../core/history/types.ts';
@@ -56,15 +56,18 @@ import {
   selectAuthoringChatModel,
 } from '../cli/commands/quests.ts';
 import { type KubeJsRunDetail, runKubeJs, runKubeJsAuthoring } from '../cli/commands/kubejs.ts';
+import type { TestBootFlags, TestBootPorts } from '../cli/commands/testboot-gate.ts';
+import { realTestBootPorts } from '../cli/commands/testboot-ports.ts';
+import { type TestBootCommandDetail, runTestBootCommand } from '../cli/commands/testboot.ts';
 
 import type {
-  BuildOptions,
+  BuildCallOptions,
   CapabilityResult,
   DiagnoseOptions,
   DoctorReport,
   ExportOptions,
   HistoryOptions,
-  InstallOptions,
+  InstallCallOptions,
   KubeJsCallOptions,
   LaunchCommandOptions,
   MigrateOptions,
@@ -73,6 +76,8 @@ import type {
   OrchestrateResultData,
   QuestsCallOptions,
   ReleaseOptions,
+  TestBootCommandOptions,
+  TestBootScreenDetail,
   UpdateReport,
   UndoOptions,
   UpdatesOptions,
@@ -94,14 +99,19 @@ export interface DesktopPorts {
   readonly analyser: LogAnalysisProvider;
   /** Optional chat model for the `--describe` authoring paths; falls back to env selection. */
   readonly chatModel?: ChatModel;
+  /**
+   * Test-boot ports (spec 0029): the runner, the user's settings and JDK discovery. Build, install
+   * and kubejs test a change with these before keeping it, exactly as the CLI does.
+   */
+  readonly testBoot: TestBootPorts;
 }
 
 /** The capability surface the Electron main process drives over IPC; mirrors `DesktopApi`. */
 export interface DesktopServices {
   doctor(options?: { readonly instancePath?: string }, onLog?: LogSink): Promise<CapabilityResult<DoctorReport>>;
   orchestrate(options: OrchestrateOptions, onLog?: LogSink): Promise<CapabilityResult<OrchestrateResultData>>;
-  build(options: BuildOptions, onLog?: LogSink): Promise<CapabilityResult>;
-  install(options: InstallOptions, onLog?: LogSink): Promise<CapabilityResult<InstallRunDetail>>;
+  build(options: BuildCallOptions, onLog?: LogSink): Promise<CapabilityResult<BuildRunDetail>>;
+  install(options: InstallCallOptions, onLog?: LogSink): Promise<CapabilityResult<InstallRunDetail>>;
   launch(options: LaunchCommandOptions, onLog?: LogSink): Promise<CapabilityResult<LaunchRunDetail>>;
   diagnose(options: DiagnoseOptions, onLog?: LogSink): Promise<CapabilityResult<DiagnoseRunDetail>>;
   updates(options: UpdatesOptions, onLog?: LogSink): Promise<CapabilityResult<UpdateReport>>;
@@ -114,6 +124,7 @@ export interface DesktopServices {
   kubejsDescribe(description: string, options: KubeJsCallOptions, onLog?: LogSink): Promise<CapabilityResult<KubeJsRunDetail>>;
   history(options: HistoryOptions, onLog?: LogSink): Promise<CapabilityResult<ChangeHistory>>;
   undo(options: UndoOptions, onLog?: LogSink): Promise<CapabilityResult<UndoRunDetail>>;
+  testboot(options: TestBootCommandOptions, onLog?: LogSink): Promise<CapabilityResult<TestBootScreenDetail>>;
 }
 
 /** Build the default real port set (pure constructors — no I/O happens here). */
@@ -128,7 +139,23 @@ function defaultPorts(): DesktopPorts {
     scriptValidator: new VmScriptValidator(),
     exporter: new PackagingExporter(),
     analyser: createMcLogsAnalysisProvider(),
+    testBoot: realTestBootPorts(),
   };
+}
+
+/**
+ * Fold the flat IPC test-boot choices back into the CLI's nested `testBoot` option (spec 0029).
+ * Only choices the user actually made are passed, so an untouched screen behaves like a bare
+ * `--apply` on the terminal.
+ */
+function withTestBoot<T extends TestBootFlags>(options: T): Omit<T, keyof TestBootFlags> & { readonly testBoot?: TestBootFlags } {
+  const { noTestBoot, keepAnyway, testTimeLimitSec, ...rest } = options;
+  const flags: TestBootFlags = {
+    ...(noTestBoot === true ? { noTestBoot: true } : {}),
+    ...(keepAnyway === true ? { keepAnyway: true } : {}),
+    ...(testTimeLimitSec !== undefined && testTimeLimitSec > 0 ? { testTimeLimitSec } : {}),
+  };
+  return Object.keys(flags).length > 0 ? { ...rest, testBoot: flags } : rest;
 }
 
 /** Accumulate written text while optionally streaming each chunk to a sink. */
@@ -182,22 +209,33 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
 
     async build(options, onLog) {
       const { write, output } = collector(onLog);
+      let detail: BuildRunDetail | undefined;
+      // `testBoot` + `transport` together turn on the gate, as `runBuildCli` wires them (spec 0029).
       const exitCode = await runBuild(
-        options,
+        withTestBoot(options),
         ports.provider,
-        { packFormat: ports.packFormat, instanceFs: ports.instanceFs, loaderVersions: ports.loaderVersions },
+        {
+          packFormat: ports.packFormat,
+          instanceFs: ports.instanceFs,
+          loaderVersions: ports.loaderVersions,
+          testBoot: ports.testBoot,
+          transport: ports.transport,
+        },
         write,
+        (d) => {
+          detail = d;
+        },
       );
-      return { exitCode, output: output() };
+      return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
     },
 
     async install(options, onLog) {
       const { write, output } = collector(onLog);
       let detail: InstallRunDetail | undefined;
       const exitCode = await runInstall(
-        options,
+        withTestBoot(options),
         ports.transport,
-        { packFormat: ports.packFormat, instanceFs: ports.instanceFs },
+        { packFormat: ports.packFormat, instanceFs: ports.instanceFs, testBoot: ports.testBoot },
         write,
         (d) => {
           detail = d;
@@ -222,6 +260,23 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
         detail = d;
       });
       return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
+    },
+
+    async testboot(options, onLog) {
+      const { write, output } = collector(onLog);
+      let detail: TestBootCommandDetail | undefined;
+      const exitCode = await runTestBootCommand(
+        options,
+        { ...ports.testBoot, instanceFs: ports.instanceFs, packFormat: ports.packFormat },
+        write,
+        (d) => {
+          detail = d;
+        },
+      );
+      // The consent screen (consent without yes) writes nothing; the detail carries the CLI's exact
+      // text, location included, so both front ends show the same words (spec 0029 FR-8 / AC-25).
+      const data: TestBootScreenDetail | undefined = detail;
+      return { exitCode, output: output(), ...(data ? { data } : {}) };
     },
 
     async launch(options, onLog) {
@@ -336,8 +391,8 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
       let detail: KubeJsRunDetail | undefined;
       const exitCode = await runKubeJs(
         def,
-        options,
-        { instanceFs: ports.instanceFs, scriptValidator: ports.scriptValidator },
+        withTestBoot(options),
+        { instanceFs: ports.instanceFs, scriptValidator: ports.scriptValidator, testBoot: ports.testBoot },
         write,
         (d) => {
           detail = d;
@@ -355,8 +410,13 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
       let detail: KubeJsRunDetail | undefined;
       const exitCode = await runKubeJsAuthoring(
         description,
-        options,
-        { instanceFs: ports.instanceFs, scriptValidator: ports.scriptValidator, chatModel: choice.chatModel },
+        withTestBoot(options),
+        {
+          instanceFs: ports.instanceFs,
+          scriptValidator: ports.scriptValidator,
+          chatModel: choice.chatModel,
+          testBoot: ports.testBoot,
+        },
         write,
         (d) => {
           detail = d;

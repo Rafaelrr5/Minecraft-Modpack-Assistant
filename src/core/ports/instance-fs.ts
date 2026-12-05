@@ -40,6 +40,19 @@ export const CHANGE_ENTRY_FILE = '.mpa-change.json';
 /** The change-entry schema tag (spec 0028). */
 export const CHANGE_ENTRY_SCHEMA = 'mpa-change/1';
 
+/**
+ * The test-boot result stored with a change (spec 0029 FR-14). Optional: entries written before
+ * spec 0029, and changes that needed no test, have none and read as "not tested".
+ */
+export interface ChangeTestResult {
+  readonly outcome: 'passed' | 'partial' | 'untestable' | 'not-available' | 'skipped' | 'failed' | 'timed-out';
+  /** True when the user kept the change despite a failed or timed-out test. */
+  readonly keptDespiteFailure?: boolean;
+  readonly durationMs?: number;
+  /** Names of the mods left out of the boot. */
+  readonly excluded?: readonly string[];
+}
+
 /** A file's state at one moment: absent, or present with the SHA-256 of its bytes (spec 0028). */
 export type FileState = { readonly present: false } | { readonly present: true; readonly sha256: string };
 
@@ -67,6 +80,8 @@ export interface ChangeEntry {
   readonly files: readonly ChangeFileRecord[];
   /** Folders the change created (did not exist before), instance-relative, deepest first. */
   readonly createdDirs: readonly string[];
+  /** The test boot that preceded this change (spec 0029 FR-14); absent = not tested. */
+  readonly testBoot?: ChangeTestResult;
 }
 
 /** A reviewable set of intended changes — produced without performing any I/O. */
@@ -82,6 +97,8 @@ export interface ApplyOptions {
   readonly backupDir?: string;
   /** Names the action in the change history (e.g. `build`, `install`, `undo <id>`) — spec 0028. */
   readonly label?: string;
+  /** The test-boot result to store with the change (spec 0029 FR-14). */
+  readonly testBoot?: ChangeTestResult;
 }
 
 export interface ApplyResult {

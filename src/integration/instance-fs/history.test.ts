@@ -361,3 +361,30 @@ test('AC-16: a write failing half-way says how to undo, and undo restores every 
   assert.equal(result.applied, true);
   assert.deepEqual(await snapshot(dir), before);
 });
+
+test('spec 0029 FR-14/AC-24: a change keeps its test result; older entries read "not tested" and still undo', async (t) => {
+  const dir = await instance(t);
+  const fs = seam();
+  const old = await apply(fs, dir, [{ kind: 'write', relPath: 'mods/a.jar', contents: 'a' }], 'build');
+  const tested = await fs.apply(fs.plan(dir, [{ kind: 'write', relPath: 'mods/b.jar', contents: 'b' }]), {
+    confirm: true,
+    label: 'install',
+    testBoot: { outcome: 'partial', durationMs: 61_000, excluded: ['Sodium'] },
+  });
+  const entry = await readEntry(dir, tested.changeId!);
+  assert.deepEqual(entry.testBoot, { outcome: 'partial', durationMs: 61_000, excluded: ['Sodium'] });
+  assert.equal((await readEntry(dir, old.changeId!)).testBoot, undefined);
+  const text = renderHistory(await listHistory(fs, dir));
+  assert.match(text, /install .*partly tested \(left out: Sodium\)/);
+  assert.match(text, /build .*not tested/);
+  const { result } = await undo(fs, dir, { id: old.changeId! });
+  assert.equal(result.applied, true, 'an entry written before spec 0029 still undoes');
+});
+
+test('spec 0029 FR-14: an unreadable test result is dropped, never fatal', () => {
+  const parsed = parseChangeEntry(
+    JSON.stringify({ schema: 'mpa-change/1', id: 'x', createdAt: '2026-12-04T10:00:00Z', label: 'l', status: 'applied', files: [], createdDirs: [], testBoot: { outcome: 'bogus' } }),
+  );
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.ok && parsed.entry.testBoot, undefined);
+});

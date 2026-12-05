@@ -12,7 +12,7 @@
 import type { PackState } from '../domain/index.ts';
 import { assertConcreteLoaderVersion } from '../domain/index.ts';
 import type { RequirementsReport } from '../requirements/index.ts';
-import type { FileChange, InstanceFs, Logger, PackFile, PackFormat } from '../ports/index.ts';
+import type { ChangeTestResult, FileChange, InstanceFs, Logger, PackFile, PackFormat } from '../ports/index.ts';
 import {
   type BuildArtifacts,
   type BuildPlan,
@@ -96,13 +96,14 @@ export function planInstall(
 export async function applyInstall(
   plan: BuildPlan,
   instanceFs: InstanceFs,
-  options: { readonly confirm: boolean; readonly backupDir?: string },
+  options: { readonly confirm: boolean; readonly backupDir?: string; readonly testBoot?: ChangeTestResult },
   logger?: Logger,
 ): Promise<BuildResult> {
   const result = await instanceFs.apply(plan.changePlan, {
     confirm: options.confirm,
     label: 'build',
     ...(options.backupDir !== undefined ? { backupDir: options.backupDir } : {}),
+    ...(options.testBoot ? { testBoot: options.testBoot } : {}),
   });
   logger
     ?.child({ module: 'build' })

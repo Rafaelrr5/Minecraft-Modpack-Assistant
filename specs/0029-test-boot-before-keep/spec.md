@@ -7,10 +7,10 @@
 | | |
 | --- | --- |
 | **Spec ID** | `0029` |
-| **Status** | `draft` |
+| **Status** | `done` (Fabric on Windows; see `evidencias/live-run-2026-12-04.md` for what was not exercised live) |
 | **Roadmap phase** | Phase 4 — Build, Launch & Crash Diagnosis + Phase 6 — Updates & Maintenance |
 | **Author / date** | Project owner + Claude · 2026-12-04 |
-| **Related specs** | Scoped by [ADR 0010](../../docs/decisions/0010-built-in-scope-pack-safety.md); needs [ADR 0011](../../docs/decisions/0011-test-boot-runner-downloads-game-files.md) (proposed), which narrows [ADR 0009](../../docs/decisions/0009-launcher-handoff-for-client-launch.md) for test boots only. **Amends** `0028` (history entries carry the test result, FR-14) and `0019` FR-3 (a one-time consent covers automatic test boots, FR-8). **Extends** `0010` (wrong-Minecraft-version failures name the mod, FR-16). Uses `0018` (hash-verified jars), `0007` (suspected conflicts), `0022` (parity), `0025` (Prism layout), `0027` (memory, once it exists). |
+| **Related specs** | Scoped by [ADR 0010](../../docs/decisions/0010-built-in-scope-pack-safety.md); needs [ADR 0011](../../docs/decisions/0011-test-boot-runner-downloads-game-files.md) (accepted 2026-12-04), which narrows [ADR 0009](../../docs/decisions/0009-launcher-handoff-for-client-launch.md) for test boots only. **Amends** `0028` (history entries carry the test result, FR-14) and `0019` FR-3 (a one-time consent covers automatic test boots, FR-8). **Extends** `0010` (wrong-Minecraft-version failures name the mod, FR-16). Uses `0018` (hash-verified jars), `0007` (suspected conflicts), `0022` (parity), `0025` (Prism layout), `0027` (memory, once it exists). |
 
 ## 1. Summary
 
@@ -89,7 +89,9 @@ their pack (jar files), not the sub-mods a loader reports.
   it starts: mod jars, `config/`, `defaultconfigs/`, `kubejs/`, `resourcepacks/`, data packs,
   `options.txt`, the pack's loader or Minecraft version, its Java version or memory
   (`mpa-launch.json`, Prism `instance.cfg` and `mmc-pack.json`). Other writes (for example quest
-  text only) are not.
+  text only) are not. *(Amended at planning, 2026-12-04:)* `launchable` writes a copy of a pack
+  that was already tested at `build`/`install` into a launcher's own folder, so it is not
+  re-tested; its result says so.
 - **FR-3 — Test the real result.** The boot MUST run on a copy of what the game folder will
   contain after the request, including files the assistant did not create (the user's own mods and
   configs) and files the request leaves behind. It MUST NOT be built from the pack description

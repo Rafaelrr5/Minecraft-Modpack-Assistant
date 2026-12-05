@@ -18,6 +18,7 @@ import type { PreflightReport } from '../conflicts/types.ts';
  */
 export type CrashCategory =
   | 'missing-dependency'
+  | 'wrong-game-version'
   | 'mixin-apply'
   | 'out-of-memory'
   | 'wrong-java'

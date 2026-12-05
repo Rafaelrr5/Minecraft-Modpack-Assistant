@@ -63,6 +63,7 @@ test('build --apply writes a valid, importable instance with the launch profile 
 
   assert.equal(code, 0);
   assert.match(out, /Applied — wrote/);
+  assert.doesNotMatch(out, /Dry-run — nothing written/, 'an applying build never claims it wrote nothing');
 
   const top = (await readdir(dir)).sort();
   assert.ok(top.includes('pack.toml') && top.includes('index.toml') && top.includes('mods'));
@@ -170,4 +171,70 @@ test('a clean pack is never marked unsupported', async () => {
   const code = await runBuild({ ...baseOptions(dir), apply: true }, provider(), ports(), () => {});
   assert.equal(code, 0);
   assert.ok(!(await readdir(dir)).includes(UNSUPPORTED_MARKER_FILE));
+});
+
+// ---- spec 0029: the build request is test-booted (description + jars) before anything is written.
+
+function gatePorts(run: Record<string, unknown>): BuildPorts {
+  const base = ports();
+  return {
+    ...base,
+    transport: { fetchBytes: async () => ({ ok: false, status: 404, bytes: new Uint8Array() }) },
+    testBoot: {
+      runner: {
+        availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: 64 * 1024 ** 3, freeDiskBytes: 500 * 1024 ** 3 }),
+        prepare: async () => ({ ok: true }),
+        run: async () => ({ kind: 'exited', exitCode: 0, worldEntered: true, logText: '', durationMs: 50_000, ...run }) as never,
+        clearCache: async () => ({ freedBytes: 0 }),
+        cacheLocation: () => '/cache',
+      },
+      launcher: { discoverJdks: async () => [{ majorVersion: 21, javaPath: 'java' }] },
+      settings: { read: async () => ({ consent: { givenAt: 'now' } }), write: async () => {} },
+    },
+  };
+}
+
+const fabricProvider = (): FakeProvider => new FakeProvider([{ slug: 'lithium', projectId: 'pL', loaders: ['fabric'], categories: ['optimization'] }]);
+const fabricOptions = (instancePath: string): BuildOptions => ({
+  loader: 'fabric',
+  loaderVersion: '0.20.1',
+  minecraft: '1.21.1',
+  include: ['lithium'],
+  instancePath,
+  apply: true,
+});
+
+test('spec 0029 FR-1/AC-2 (build): a failed test boot writes neither the description nor anything else', async () => {
+  const dir = await tempInstance();
+  let out = '';
+  const code = await runBuild(fabricOptions(dir), fabricProvider(), gatePorts({ kind: 'exited', exitCode: 1, worldEntered: false }), (t) => {
+    out += t;
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(await readdir(dir), [], 'the instance folder is still empty');
+  assert.match(out, /would stop your pack from starting/);
+});
+
+test('spec 0029 FR-14 (build): a passed boot writes the description and records the result', async () => {
+  const dir = await tempInstance();
+  let out = '';
+  const code = await runBuild(fabricOptions(dir), fabricProvider(), gatePorts({}), (t) => {
+    out += t;
+  });
+  assert.equal(code, 0, out);
+  assert.match(out, /Tested: your pack started a world in 50 s/);
+  const [id] = await readdir(path.join(dir, '.mpa-backups'));
+  const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
+  assert.equal(entry.label, 'build');
+  assert.deepEqual(entry.testBoot, { outcome: 'passed', durationMs: 50_000 });
+});
+
+test('spec 0029 FR-12 (build): a NeoForge pack is "not tested: Fabric only" and still built', async () => {
+  const dir = await tempInstance();
+  let out = '';
+  const code = await runBuild({ ...baseOptions(dir), apply: true }, provider(), gatePorts({}), (t) => {
+    out += t;
+  });
+  assert.equal(code, 0);
+  assert.match(out, /Not tested: test boot is proven for Fabric only/);
 });

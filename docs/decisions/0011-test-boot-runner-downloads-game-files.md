@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | `proposed` |
+| **Status** | `accepted` |
 | **Date** | 2026-12-04 |
 | **Deciders** | Project owner + Claude |
 | **Related** | Narrows [ADR 0009](./0009-launcher-handoff-for-client-launch.md) and the "delegated to the launcher" row of [ADR 0010](./0010-built-in-scope-pack-safety.md) for test boots only; spec [`0029`](../../specs/0029-test-boot-before-keep/spec.md); [DOMAIN-KNOWLEDGE §10](../DOMAIN-KNOWLEDGE.md#10-headless-test-boots); Constitution P4/P6 |

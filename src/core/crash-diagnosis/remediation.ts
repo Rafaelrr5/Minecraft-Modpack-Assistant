@@ -17,6 +17,9 @@ export interface RemediationHints {
   readonly dependency?: string;
   /** A Java major read straight from the class-file version, when present. */
   readonly javaMajor?: number;
+  /** For a wrong-Minecraft-version mod: the version present and what the mod accepts. */
+  readonly present?: string;
+  readonly wants?: string;
 }
 
 /** Java-by-MC, guarded: returns the major for a known, parseable MC version, else `null`. */
@@ -85,6 +88,16 @@ export function remediationFor(
         details:
           (hints.dependency ? `"${hints.dependency}" is required but absent. ` : '') +
           'Re-run `orchestrate`/`build` so the dependency is resolved and pinned (spec 0006).',
+      };
+    case 'wrong-game-version':
+      return {
+        kind: 'update-mod',
+        summary: mod
+          ? `Use a build of "${mod}" made for Minecraft ${hints.present ?? ctx.minecraftVersion ?? 'this version'}, or remove it.`
+          : 'Use builds made for this Minecraft version.',
+        details:
+          (hints.wants ? `This build only accepts Minecraft ${hints.wants}. ` : '') +
+          'Re-run `orchestrate`/`build`: resolution pins the newest build for the pack\'s Minecraft version (spec 0006).',
       };
     case 'invalid-side':
       return {

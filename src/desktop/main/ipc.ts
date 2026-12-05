@@ -68,4 +68,5 @@ export function registerIpc(trust: RendererTrust, services: DesktopServices = cr
   );
   handle(IPC.history, ([options], e) => services.history(options as never, sink(e.sender)));
   handle(IPC.undo, ([options], e) => services.undo(options as never, sink(e.sender)));
+  handle(IPC.testboot, ([options], e) => services.testboot(options as never, sink(e.sender)));
 }

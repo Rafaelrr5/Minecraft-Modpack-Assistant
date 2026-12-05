@@ -459,3 +459,59 @@ code {
 .btn-link:hover {
   color: var(--accent);
 }
+
+/* ── Test boot (spec 0029) ───────────────────────────────────────────────── */
+/* The per-change choices sit next to the write button on Build, Install and KubeJS. */
+.testboot-choices {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  padding: 10px 14px 12px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.testboot-choices legend {
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.testboot-choices .small-note {
+  margin: 0 0 4px;
+}
+
+.testboot-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 360px;
+  color: var(--muted);
+}
+
+/* The consent screen (FR-8) is a decision, not a warning: accent edge rather than danger. */
+.confirm.consent {
+  border-left-color: var(--accent);
+}
+
+.consent-text {
+  white-space: pre-wrap;
+  font-family: inherit;
+  background: var(--bg-elev-2);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 8px 0 12px;
+}
+
+.actions.align-end {
+  align-self: end;
+}
+
+.testboot-diagnosis {
+  margin-top: 8px;
+}

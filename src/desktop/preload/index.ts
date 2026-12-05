@@ -24,6 +24,7 @@ const api: DesktopApi = {
   kubejsDescribe: (description, options) => ipcRenderer.invoke(IPC.kubejsDescribe, description, options),
   history: (options) => ipcRenderer.invoke(IPC.history, options),
   undo: (options) => ipcRenderer.invoke(IPC.undo, options),
+  testboot: (options) => ipcRenderer.invoke(IPC.testboot, options),
   onLog: (handler) => {
     const listener = (_event: unknown, sessionId: string, text: string): void => handler(sessionId, text);
     ipcRenderer.on(LOG_EVENT, listener);

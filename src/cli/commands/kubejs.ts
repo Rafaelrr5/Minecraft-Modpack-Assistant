@@ -21,6 +21,7 @@ import {
   type ScriptGenerationReport,
   type ScriptPlan,
   type ScriptValidator,
+  type TestBootResult,
   draftScriptDefinition,
   generateScripts,
   planScriptWrite,
@@ -32,6 +33,8 @@ import {
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { VmScriptValidator } from '../../integration/script-validator/index.ts';
 import { loadDefinition, selectAuthoringChatModel } from './quests.ts';
+import { type TestBootFlags, type TestBootPorts, readLaunchProfile, testBootStep } from './testboot-gate.ts';
+import { realTestBootPorts } from './testboot-ports.ts';
 
 export interface KubeJsOptions {
   /** The instance to write into (required). */
@@ -51,11 +54,15 @@ export interface KubeJsOptions {
   /** Required in addition to --apply when the plan overwrites existing files. */
   readonly force?: boolean;
   readonly json?: boolean;
+  /** Test-boot choices (spec 0029). */
+  readonly testBoot?: TestBootFlags;
 }
 
 export interface KubeJsPorts {
   readonly instanceFs: InstanceFs;
   readonly scriptValidator: ScriptValidator;
+  /** When present, the scripts are test-booted before they are written (spec 0029). */
+  readonly testBoot?: TestBootPorts;
 }
 
 /** Ports for the natural-language authoring path — the script ports plus an injected `ChatModel`. */
@@ -95,6 +102,8 @@ export interface KubeJsRunDetail {
   readonly refusedForce?: boolean;
   /** The definition that was generated from — the drafted one on the `describe` path. */
   readonly definition?: ScriptDefinition;
+  /** The test boot that ran before the apply (spec 0029). */
+  readonly testBoot?: TestBootResult;
 }
 
 /** Generate → preview → (optionally) apply. Returns a process exit code. */
@@ -132,6 +141,7 @@ export async function runKubeJs(
 
   // Decide the apply outcome (or the dry-run / refusal) before rendering, so JSON can emit once.
   let apply: ApplyResult | undefined;
+  let testBoot: TestBootResult | undefined;
   let refusedForce = false;
   if (options.apply) {
     if (plan.destructive && options.force !== true) {
@@ -142,7 +152,27 @@ export async function runKubeJs(
         reason: 'plan overwrites existing files; re-run with --apply --force',
       };
     } else {
-      apply = await ports.instanceFs.apply(plan.changePlan, { confirm: true, label: 'kubejs' });
+      // In JSON mode the test-boot text goes to stderr so stdout stays one JSON document.
+      const gate = ports.testBoot
+        ? await testBootStep({
+            ports: ports.testBoot,
+            instanceFs: ports.instanceFs,
+            gameDir: options.instancePath,
+            changes: plan.changePlan.changes,
+            profile: await readLaunchProfile(ports.instanceFs, options.instancePath),
+            flags: options.testBoot ?? {},
+            write: json ? (text) => process.stderr.write(text) : write,
+          })
+        : undefined;
+      testBoot = gate?.result;
+      apply =
+        gate && !gate.apply
+          ? { applied: false, written: [], reason: `test boot ${gate.result.outcome}: ${gate.result.message}` }
+          : await ports.instanceFs.apply(plan.changePlan, {
+              confirm: true,
+              label: 'kubejs',
+              ...(gate?.record ? { testBoot: gate.record } : {}),
+            });
     }
   }
 
@@ -152,6 +182,7 @@ export async function runKubeJs(
     definition: def,
     ...(apply ? { apply } : {}),
     ...(refusedForce ? { refusedForce: true } : {}),
+    ...(testBoot ? { testBoot } : {}),
   });
 
   if (json) {
@@ -224,7 +255,11 @@ export async function runKubeJsAuthoring(
   return runKubeJs(
     draft.definition,
     options,
-    { instanceFs: ports.instanceFs, scriptValidator: ports.scriptValidator },
+    {
+      instanceFs: ports.instanceFs,
+      scriptValidator: ports.scriptValidator,
+      ...(ports.testBoot ? { testBoot: ports.testBoot } : {}),
+    },
     write,
     onDetail,
   );
@@ -242,6 +277,7 @@ export async function runKubeJsCli(options: KubeJsOptions): Promise<number> {
     ...(options.apply !== undefined ? { apply: options.apply } : {}),
     ...(options.force !== undefined ? { force: options.force } : {}),
     ...(options.json !== undefined ? { json: options.json } : {}),
+    ...(options.testBoot !== undefined ? { testBoot: options.testBoot } : {}),
   };
   const write = (text: string): boolean => process.stdout.write(text);
 
@@ -254,7 +290,12 @@ export async function runKubeJsCli(options: KubeJsOptions): Promise<number> {
     return runKubeJsAuthoring(
       options.describe,
       common,
-      { instanceFs: new GuardedInstanceFs(), scriptValidator: new VmScriptValidator(), chatModel: choice.chatModel },
+      {
+        instanceFs: new GuardedInstanceFs(),
+        scriptValidator: new VmScriptValidator(),
+        chatModel: choice.chatModel,
+        testBoot: realTestBootPorts(),
+      },
       write,
     );
   }
@@ -267,7 +308,7 @@ export async function runKubeJsCli(options: KubeJsOptions): Promise<number> {
   return runKubeJs(
     def,
     common,
-    { instanceFs: new GuardedInstanceFs(), scriptValidator: new VmScriptValidator() },
+    { instanceFs: new GuardedInstanceFs(), scriptValidator: new VmScriptValidator(), testBoot: realTestBootPorts() },
     write,
   );
 }

@@ -179,7 +179,13 @@ const ORCHESTRATE: ObjectSchema = {
   instancePath: str(),
 };
 
-const BUILD: ObjectSchema = { ...ORCHESTRATE, instancePath: str(true), apply: bool(), force: bool() };
+/**
+ * The test-boot choices every gated write accepts (spec 0029 FR-13/FR-17). The time limit is a
+ * whole number of seconds; the `integer` kind already refuses negatives, fractions and NaN.
+ */
+const TEST_BOOT_FLAGS: ObjectSchema = { noTestBoot: bool(), keepAnyway: bool(), testTimeLimitSec: int() };
+
+const BUILD: ObjectSchema = { ...ORCHESTRATE, instancePath: str(true), apply: bool(), force: bool(), ...TEST_BOOT_FLAGS };
 
 const EXPORT: ObjectSchema = {
   ...ORCHESTRATE,
@@ -193,7 +199,18 @@ const EXPORT: ObjectSchema = {
 
 const RELEASE: ObjectSchema = { ...EXPORT, from: str(), releaseDate: str() };
 
-const INSTALL: ObjectSchema = { instancePath: str(true), from: str(), apply: bool(), force: bool() };
+const INSTALL: ObjectSchema = { instancePath: str(true), from: str(), apply: bool(), force: bool(), ...TEST_BOOT_FLAGS };
+
+/** `mpa testboot` (spec 0029): status, consent, withdraw, time limit (0 = automatic), clear, test now. */
+const TESTBOOT: ObjectSchema = {
+  instancePath: str(),
+  status: bool(),
+  consent: bool(),
+  yes: bool(),
+  withdraw: bool(),
+  timeLimitSec: int(),
+  clearCache: bool(),
+};
 
 const HISTORY: ObjectSchema = { instancePath: str(true), json: bool() };
 
@@ -251,6 +268,7 @@ const QUESTS_OPTIONS: ObjectSchema = {
 const KUBEJS_OPTIONS: ObjectSchema = {
   ...QUESTS_OPTIONS,
   questDefinition: { kind: 'questDefinition' },
+  ...TEST_BOOT_FLAGS,
 };
 
 type ArgSpec =
@@ -276,6 +294,7 @@ const CHANNEL_ARGS: Readonly<Record<IpcChannel, readonly ArgSpec[]>> = {
   [IPC.kubejsDescribe]: [{ kind: 'text' }, { kind: 'object', schema: KUBEJS_OPTIONS }],
   [IPC.history]: [{ kind: 'object', schema: HISTORY }],
   [IPC.undo]: [{ kind: 'object', schema: UNDO }],
+  [IPC.testboot]: [{ kind: 'object', schema: TESTBOOT }],
 };
 
 /** Every channel the main process is allowed to serve, for registration-time cross-checks. */

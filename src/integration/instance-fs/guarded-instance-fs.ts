@@ -426,6 +426,7 @@ export class GuardedInstanceFs implements InstanceFs {
       status: 'applying',
       files,
       createdDirs: [...createdDirs].sort((a, b) => b.split('/').length - a.split('/').length || a.localeCompare(b)),
+      ...(options.testBoot ? { testBoot: options.testBoot } : {}),
     };
     await writeJsonAtomically(entryFile, entry);
 

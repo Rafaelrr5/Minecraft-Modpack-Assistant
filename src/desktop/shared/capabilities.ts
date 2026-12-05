@@ -104,6 +104,14 @@ export const CAPABILITIES: readonly Capability[] = [
     blurb: 'See every change made to the pack and put it back exactly as it was.',
   },
   {
+    id: 'testboot',
+    label: 'Test boot',
+    group: 'Maintain',
+    cli: 'mpa testboot',
+    status: 'implemented',
+    blurb: 'Start your pack in the background before a change is kept, to check it still reaches a world.',
+  },
+  {
     id: 'doctor',
     label: 'Doctor',
     group: 'Maintain',

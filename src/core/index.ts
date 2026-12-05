@@ -25,3 +25,4 @@ export * from './release/index.ts';
 export * from './distribution/index.ts';
 export * from './assistant/index.ts';
 export * from './history/index.ts';
+export * from './testboot/index.ts';

@@ -146,6 +146,27 @@ Phase 0 — toolchain, core domain model, Modrinth provider,
   backups, uploading/publishing, **hosted/sandboxed launch runners + full client bootstrap
   (assets/auth)**, and **Phase 8 (Productization / SaaS)** are next.
 
+## 2026-12-04 — Spec 0029 (test boot before a change is kept)
+
+- **Decision:** [ADR 0011](./decisions/0011-test-boot-runner-downloads-game-files.md) accepted — for
+  test boots only, HeadlessMC (MIT), pinned by sha256, may download game files into the assistant's
+  own cache; sign-in and play stay with the launcher. One remembered consent (owns Minecraft, mods run
+  automatically, ~1 GB download and where it is stored).
+- **Spec [`0029`](../specs/0029-test-boot-before-keep/spec.md) (done, Fabric on Windows):** `build`,
+  `install` and `kubejs` run the core gate (`src/core/testboot/`) before their guarded apply: the
+  request (a build's description plus the jars `install` will write) is booted in a copy of the game
+  folder exactly as it would be after the change; it is applied only on a pass, and the result is
+  stored with the `0028` entry. Renderer mods (Sodium, and mods that need it) are left out and the pass
+  reads "partly tested". A new `0010` category names a mod built for another Minecraft version.
+  Runner: `src/integration/testboot/` (download + sha256 pins, game-file sha1 check, isolated
+  environment, time limit, one boot per pack, evidence kept, identical passes reused). CLI
+  `testboot`; flags `--no-test-boot`, `--keep-anyway`, `--test-time-limit`; desktop Test boot screen
+  and controls on Build/Install/KubeJS.
+- **Live run:** pass 69 s, reuse 1 s, Sodium partial 65 s, bad update refused in 21 s with nothing
+  written, 20 s limit, hard kill — [`evidencias/live-run-2026-12-04.md`](../specs/0029-test-boot-before-keep/evidencias/live-run-2026-12-04.md).
+  Seven defects found and fixed in that run (listed there).
+- **Fix:** `build --apply` / `install --apply` no longer print "Dry-run — nothing written" while writing.
+
 ## 2026-12-04 — Spec 0028 (change history & undo) + release-channel and doctor fixes
 
 - **Scope decision:** [ADR 0010](./decisions/0010-built-in-scope-pack-safety.md) — only what keeps a

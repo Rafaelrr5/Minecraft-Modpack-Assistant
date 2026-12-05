@@ -306,6 +306,10 @@ Diagnosis engine (Phase 4) classifies a crash into at least:
 5. **Invalid side** — a client-only class loaded on a server (`NoClassDefFoundError` for a
    client class, or an explicit side check).
 6. **Generic mod exception** — falls back to the offending mod id from the trace.
+7. **Wrong Minecraft version** — Fabric's `Mod 'X' (x) <ver> requires … of 'Minecraft'
+   (minecraft), but only the wrong version is present: <mc>!`, shown under the same
+   `Incompatible mods found!` screen as a missing dependency but a different fix (a build for
+   this Minecraft version). Added for spec `0029`; see §10.
 
 ### 6.3 mclo.gs analyse API
 

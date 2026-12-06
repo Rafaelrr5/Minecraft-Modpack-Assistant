@@ -11,10 +11,10 @@
  * Safety is the core's: Discover never writes to an instance, and the Assistant's only write
  * (`apply_build`) is still gated by its in-dialogue confirmation — which the desktop presents as an
  * on-screen Confirm (see `interactive-session.ts`). Choosing the language model reuses the CLI's
- * `MPA_LLM_PROVIDER` selector; with no key the Assistant runs its deterministic mode, as on the CLI.
+ * `MPA_LLM_PROVIDER` selector — an API key, or the user's Claude Code / Codex sign-in (spec 0031);
+ * with neither the Assistant runs its deterministic mode, as on the CLI.
  */
 import {
-  type ChatModel,
   type InstanceFs,
   type LoaderVersionProvider,
   type Logger,
@@ -27,12 +27,20 @@ import { createOfficialLoaderVersions } from '../integration/loader-versions/off
 import { GuardedInstanceFs } from '../integration/instance-fs/index.ts';
 import { PackwizFormat } from '../integration/packwiz/index.ts';
 import { ConsoleLogger } from '../integration/logging/console-logger.ts';
-import { createNvidiaChatModel } from '../integration/nvidia/index.ts';
-import { createGoogleChatModel } from '../integration/google/index.ts';
 
 import { runDiscover } from '../cli/commands/discover.ts';
 import { selectChatModel } from '../cli/commands/assistant.ts';
-import { describeNoProvider, providerLabel, resolveLlmProvider } from '../cli/commands/chat-model-select.ts';
+import {
+  type ChatModelFactories,
+  DEFAULT_FACTORIES,
+  type SignInCheck,
+  checkCliSignIn,
+  describeEgress,
+  describeNoProvider,
+  providerLabel,
+  resolveLlmProvider,
+  usesSignIn,
+} from '../cli/commands/chat-model-select.ts';
 
 import { type InteractiveIo, SessionCancelledError } from './interactive-session.ts';
 import type {
@@ -57,13 +65,14 @@ export interface InteractivePorts {
   /** Environment the provider selector reads (`MPA_LLM_PROVIDER`, key presence). */
   readonly env: Record<string, string | undefined>;
   /** Chat model factories, used only after the user pressed Start. */
-  readonly createNvidia: () => ChatModel;
-  readonly createGoogle: () => ChatModel;
+  readonly factories: ChatModelFactories;
+  /** Asks the installed Claude Code / Codex whether the user is signed in (spec 0031). */
+  readonly checkSignIn: SignInCheck;
 }
 
 export interface InteractiveServices {
   discover(options: Omit<DiscoverCallOptions, 'sessionId'>, io: InteractiveIo): Promise<CapabilityResult<DiscoverRunDetail>>;
-  assistantInfo(): AssistantInfo;
+  assistantInfo(): Promise<AssistantInfo>;
   assistant(options: Omit<AssistantCallOptions, 'sessionId'>, io: InteractiveIo): Promise<CapabilityResult<AssistantRunDetail>>;
 }
 
@@ -79,8 +88,8 @@ function defaultPorts(): InteractivePorts {
       sink: (r) => process.stderr.write(`${r.level.toUpperCase()} ${r.msg}\n`),
     }),
     env: process.env,
-    createNvidia: createNvidiaChatModel,
-    createGoogle: createGoogleChatModel,
+    factories: DEFAULT_FACTORIES,
+    checkSignIn: checkCliSignIn,
   };
 }
 
@@ -117,29 +126,33 @@ export function createInteractiveServices(overrides: Partial<InteractivePorts> =
       }
     },
 
-    assistantInfo() {
-      // Decides only from which keys are present; constructs nothing and contacts nothing.
-      const resolution = resolveLlmProvider(ports.env);
+    async assistantInfo() {
+      // Decides from which keys are present, or asks the installed Claude Code / Codex whether you
+      // are signed in; constructs no model and sends nothing to any provider.
+      const resolution = await resolveLlmProvider(ports.env, ports.checkSignIn);
       if (!resolution.provider) {
         return { provider: null, note: describeNoProvider(resolution) };
       }
       const label = providerLabel(resolution.provider);
+      const signIn = usesSignIn(resolution.provider);
       return {
         provider: resolution.provider,
         providerLabel: label,
-        note: `A key for ${label} is configured, so the assistant would use ${label}.`,
+        access: signIn ? 'sign-in' : 'key',
+        egress: describeEgress(resolution.provider),
+        note: signIn
+          ? `${label} is signed in on this computer, so the assistant would use ${label}.`
+          : `A key for ${label} is configured, so the assistant would use ${label}.`,
       };
     },
 
     async assistant(options, io) {
       const rec = recording(io, true);
       // The same selector and the same user-facing note as `mpa assistant` (parity, spec 0021).
-      const choice = selectChatModel(
-        { ...(options.noLlm === true ? { noLlm: true } : {}) },
-        ports.env,
-        ports.createNvidia,
-        ports.createGoogle,
-      );
+      const choice = await selectChatModel({ ...(options.noLlm === true ? { noLlm: true } : {}) }, ports.env, {
+        factories: ports.factories,
+        checkSignIn: ports.checkSignIn,
+      });
       rec.io.write(choice.note);
       const mode = choice.chatModel ? 'llm' : 'deterministic';
       try {

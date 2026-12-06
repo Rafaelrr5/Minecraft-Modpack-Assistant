@@ -24,6 +24,8 @@ const mustNotBuild = (): ChatModel => {
   throw new Error('a chat model must not be constructed here');
 };
 
+const allMustNotBuild = { nvidia: mustNotBuild, google: mustNotBuild, 'claude-code': mustNotBuild, codex: mustNotBuild };
+
 function ports(over: Partial<InteractivePorts> = {}): Partial<InteractivePorts> {
   return {
     provider: new FakeProvider([{ slug: 'mod-a', projectId: 'pA' }]),
@@ -32,8 +34,9 @@ function ports(over: Partial<InteractivePorts> = {}): Partial<InteractivePorts> 
     packFormat: fakePackFormat,
     logger: noopLogger,
     env: {},
-    createNvidia: mustNotBuild,
-    createGoogle: mustNotBuild,
+    factories: allMustNotBuild,
+    // No real CLI is ever asked: nothing is installed unless a test says so.
+    checkSignIn: () => Promise.resolve('not-installed'),
     ...over,
   };
 }
@@ -54,17 +57,19 @@ function scriptedIo(answers: string[]): InteractiveIo & { writes: string[]; aske
   };
 }
 
-test('assistantInfo with no key: no provider, a clear reason, and nothing constructed', () => {
-  const info = createInteractiveServices(ports()).assistantInfo();
+test('assistantInfo with no key: no provider, a clear reason, and nothing constructed', async () => {
+  const info = await createInteractiveServices(ports()).assistantInfo();
   assert.equal(info.provider, null);
   assert.match(info.note, /No LLM provider key is set/);
 });
 
-test('assistantInfo names the provider the MPA_LLM_PROVIDER selector would pick, without building it', () => {
-  const google = createInteractiveServices(ports({ env: { GEMINI_API_KEY: 'test-placeholder' } })).assistantInfo();
+test('assistantInfo names the provider the MPA_LLM_PROVIDER selector would pick, without building it', async () => {
+  const google = await createInteractiveServices(ports({ env: { GEMINI_API_KEY: 'test-placeholder' } })).assistantInfo();
   assert.equal(google.provider, 'google');
   assert.equal(google.providerLabel, 'Google Gemini');
-  const forced = createInteractiveServices(
+  assert.equal(google.access, 'key');
+  assert.match(google.egress ?? '', /Google/);
+  const forced = await createInteractiveServices(
     ports({ env: { MPA_LLM_PROVIDER: 'nvidia', GEMINI_API_KEY: 'test-placeholder' } }),
   ).assistantInfo();
   assert.equal(forced.provider, null, 'an explicit provider without its key is not silently swapped');
@@ -144,7 +149,7 @@ async function runOverChannel(confirmAnswers: string[]) {
     },
   });
   const result = await createInteractiveServices(
-    ports({ instanceFs, env: { NVIDIA_API_KEY: 'test-placeholder' }, createNvidia: () => applyScript() }),
+    ports({ instanceFs, env: { NVIDIA_API_KEY: 'test-placeholder' }, factories: { ...allMustNotBuild, nvidia: () => applyScript() } }),
   ).assistant({ instancePath: '/tmp/inst' }, session.io);
   return { result, instanceFs, kinds, listeners };
 }
@@ -164,4 +169,31 @@ test('pressing Confirm applies through the guarded instance writer, once', async
   assert.equal(result.data?.confirmedApply, true);
   assert.equal(instanceFs.applies.length, 1);
   assert.equal(instanceFs.applies[0]?.options.confirm, true);
+});
+
+test('assistantInfo (0031) with only a Codex sign-in: names OpenAI and the sign-in route, builds nothing', async () => {
+  const asked: string[] = [];
+  const info = await createInteractiveServices(
+    ports({
+      checkSignIn: (p) => {
+        asked.push(p);
+        return Promise.resolve(p === 'codex' ? 'signed-in' : 'signed-out');
+      },
+    }),
+  ).assistantInfo();
+  assert.equal(info.provider, 'codex');
+  assert.equal(info.providerLabel, 'Codex');
+  assert.equal(info.access, 'sign-in');
+  assert.match(info.egress ?? '', /OpenAI through your Codex sign-in \(your ChatGPT plan's limits apply\)/);
+  assert.match(info.note, /signed in/);
+  assert.deepEqual(asked.sort(), ['claude-code', 'codex']);
+});
+
+test('assistantInfo (0031) with Claude Code requested but signed out: a sign-in message, no key prompt', async () => {
+  const info = await createInteractiveServices(
+    ports({ env: { MPA_LLM_PROVIDER: 'claude-code' }, checkSignIn: () => Promise.resolve('signed-out') }),
+  ).assistantInfo();
+  assert.equal(info.provider, null);
+  assert.match(info.note, /claude auth login/);
+  assert.doesNotMatch(info.note, /API_KEY/);
 });

@@ -110,7 +110,7 @@ export function registerIpc(
     const { sessionId, ...rest } = options as { sessionId: string; audienceLevel?: 'beginner' | 'expert' };
     return converse(e.sender, sessionId, (io) => conversations.discover(rest, io));
   });
-  handle(IPC.assistantInfo, () => Promise.resolve(conversations.assistantInfo()));
+  handle(IPC.assistantInfo, () => conversations.assistantInfo());
   handle(IPC.assistant, ([options], e) => {
     const { sessionId, ...rest } = options as { sessionId: string; expert?: boolean; instancePath?: string; noLlm?: boolean };
     return converse(e.sender, sessionId, (io) => conversations.assistant(rest, io));

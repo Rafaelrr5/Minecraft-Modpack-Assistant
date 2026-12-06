@@ -555,6 +555,32 @@ test('spec 0029 AC-15: without consent nothing runs and the change follows the n
   assert.equal(noConsent.calls.run, 0);
 });
 
+test('spec 0029 AC-26/AC-29 (amended 2026-12-06): a test that cannot run right now reaches the screen as a structured "temporary" result; nothing is written', async (t) => {
+  const low = tbPorts({});
+  const runner: TestBootRunner = {
+    ...low.ports.runner,
+    availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: 600 * 1024 ** 2, freeDiskBytes: 100 * 1024 ** 3 }),
+  };
+  const services = tbServices({ ...low.ports, runner });
+  const dir = await tbInstance(t);
+  const before = await tbHashes(dir);
+
+  const refused = await services.install({ instancePath: dir, apply: true });
+  assert.equal(refused.exitCode, 1);
+  assert.equal(refused.data?.testBoot?.outcome, 'not-available');
+  assert.equal(refused.data?.testBoot?.temporary, true, 'the screen offers "Try again" and "Keep without testing" from this flag');
+  assert.equal(refused.data?.testBoot?.notAvailableReason, 'low-memory');
+  assert.equal(refused.data?.result, undefined, 'the apply step never ran');
+  assert.equal(low.calls.run, 0, 'the game was never started');
+  assert.deepEqual(await tbHashes(dir), before, 'no file changed, no history written');
+
+  // "Keep without testing" re-sends the same request with the skip flag.
+  const kept = await services.install({ instancePath: dir, apply: true, noTestBoot: true });
+  assert.equal(kept.exitCode, 0);
+  assert.equal(kept.data?.testBoot?.outcome, 'skipped');
+  assert.equal(kept.data?.result?.applied, true);
+});
+
 test('spec 0029 FR-8: the testboot service shows the consent text without writing, and remembers only on yes', async () => {
   const { ports, store } = tbPorts({}, {});
   const services = tbServices(ports);

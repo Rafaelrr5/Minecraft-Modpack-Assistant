@@ -219,7 +219,18 @@ export function BuildScreen({ expert }: BuildScreenProps): JSX.Element {
         </section>
       )}
 
-      {testBoot !== null && <TestBootOutcome result={testBoot} expert={expert} />}
+      {testBoot !== null && (
+        <TestBootOutcome
+          result={testBoot}
+          expert={expert}
+            onTryAgain={() => void run(true)}
+            onKeepWithoutTest={() => {
+              setTestChoices({ ...testChoices, noTestBoot: true });
+              setConfirming(true);
+            }}
+            busy={busy}
+        />
+      )}
 
       {result && !applied && previewed && result.exitCode === 0 && !confirming && testBoot === null && (
         <Outcome

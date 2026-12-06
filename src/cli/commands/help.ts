@@ -64,6 +64,10 @@ Options for 'assistant':
   --expert          Terse, expert-mode session (bulk input, raw artifacts on request).
   --instance <dir>  Where a confirmed build would be written (enables build planning).
   --no-llm          Skip the language model; run the deterministic guided flow.
+  Language model (assistant and --describe): MPA_LLM_PROVIDER=nvidia | google | claude-code | codex.
+                    nvidia/google use an API key (NVIDIA_API_KEY, GEMINI_API_KEY); claude-code/codex
+                    use your own Claude Code or Codex sign-in, no key. Unset: a key first, then a
+                    signed-in Claude Code, then a signed-in Codex.
 
 Options for 'discover':
   --expert          Terse, expert-mode prompts (skip beginner explanations).
@@ -111,8 +115,11 @@ Options for 'install':
   --force           Required with --apply to replace an existing jar whose bytes differ.
 
 Test boots (build, install, kubejs — with --apply, once turned on via 'mpa testboot --consent'):
-  --no-test-boot    Apply this change without testing it (recorded as "not tested").
-  --keep-anyway     Apply even if the test boot fails or times out (recorded as such).
+  --no-test-boot    Apply this change without testing it (recorded as "not tested"). Also the
+                    way to keep a change when the test can't run right now (low memory or disk,
+                    a download problem): otherwise nothing is changed until you run it again.
+  --keep-anyway     Apply even if the test boot fails or times out (recorded as such). Not for
+                    a test that could not run: use --no-test-boot for that.
   --test-time-limit <s>  Time limit for this test boot, in seconds.
 
 Options for 'testboot':
@@ -183,7 +190,8 @@ Options for 'diagnose':
                     removal by its number). Nothing is written without --apply.
   --apply           Apply the chosen fixes: pack files, launch settings and verified jars
                     change together, after a test boot; recorded so 'undo' takes it back.
-  --no-test-boot    With --apply: skip the test boot for this fix.
+  --no-test-boot    With --apply: skip the test boot for this fix (also the way to keep it
+                    when the test can't run right now).
   --keep-anyway     With --apply: keep the fix even if the test boot fails.
   --test-time-limit <seconds>  With --apply: time limit for this test boot.
 
@@ -192,7 +200,8 @@ Options for 'quests':
   --def <file>      Quest definition to generate: a .json file (or a .ts/.js module
                     with a default export) describing chapters → quests → tasks/rewards.
   --describe "<t>"  Plain-language description; the assistant drafts the definition and the
-                    same validator must accept it before any write (needs NVIDIA_API_KEY).
+                    same validator must accept it before any write (needs a language model:
+                    an API key or a Claude Code / Codex sign-in, see MPA_LLM_PROVIDER above).
                     Use exactly one of --def or --describe.
   --attempts <n>    Bounded model re-draft attempts on a validation failure (default 2).
   --namespaces <a,b> Item namespaces allowed beyond 'minecraft' (e.g. your pack's mods).
@@ -206,7 +215,8 @@ Options for 'kubejs':
                     with a default export) describing files → quest-event handlers + recipes.
   --describe "<t>"  Plain-language description; the assistant drafts the definition and the
                     same validator (+ real-engine parse-back) must accept it before any write
-                    (needs NVIDIA_API_KEY). Use exactly one of --def or --describe.
+                    (needs a language model, see MPA_LLM_PROVIDER above). Use exactly one of
+                    --def or --describe.
   --attempts <n>    Bounded model re-draft attempts on a validation failure (default 2).
   --quests <file>   Quest definition (0011) to cross-validate handler references and
                     resolve their ids — a handler may only react to a quest it names.

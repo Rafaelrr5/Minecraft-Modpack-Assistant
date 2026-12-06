@@ -21,7 +21,11 @@ undone exactly** (`mpa history` / `mpa undo`, [spec 0028](./specs/0028-change-hi
 turned on (`mpa testboot --consent`), a change that alters what the game loads is **kept only if the
 pack still reaches a world** in a headless test boot; otherwise nothing is written and you are told
 which mod broke it ([spec 0029](./specs/0029-test-boot-before-keep/spec.md); Fabric on Windows for
-now). When the game crashes, `mpa diagnose --instance <dir> --fix` turns the explanation into
+now). If the test can't run *right now* — not enough free memory or disk, a download problem —
+the change is not kept untested behind your back: nothing is written, you are told what to do (for
+example close some programs), and you either run it again or keep it without a test on purpose
+(`--no-test-boot`, or "Keep without testing" in the app). A change is kept untested on its own only
+when it can't be tested on this PC at all (another loader, test boots turned off). When the game crashes, `mpa diagnose --instance <dir> --fix` turns the explanation into
 numbered fixes to the pack (the right build of a mod, a missing dependency, Java or memory settings)
 that you preview, confirm, and can undo; a fix that would remove a mod is never applied unless you
 pick it on its own ([spec 0030](./specs/0030-one-click-crash-fixes/spec.md)). That guarantee is
@@ -217,7 +221,7 @@ npm run cli -- build --loader neoforge --mc 1.21.1 --mods create --instance ./my
 npm run cli -- build --loader neoforge --mc 1.21.1 --mods create --instance ./my-pack --apply  # write it (backup taken first)
 npm run cli -- quests --instance ./my-pack --def ./quests.json          # dry-run validated FTB Quests SNBT
 npm run cli -- quests --instance ./my-pack --def ./quests.json --apply  # write it (backup taken first)
-npm run cli -- quests --instance ./my-pack --describe "a 3-step farming quest line rewarding bread"  # NL draft → validate → dry-run (needs an LLM key: NVIDIA_API_KEY or GEMINI_API_KEY; pick with MPA_LLM_PROVIDER)
+npm run cli -- quests --instance ./my-pack --describe "a 3-step farming quest line rewarding bread"  # NL draft → validate → dry-run (needs a language model: an API key (NVIDIA_API_KEY, GEMINI_API_KEY) or your Claude Code / Codex sign-in; pick with MPA_LLM_PROVIDER)
 npm run cli -- kubejs --instance ./my-pack --def ./scripts.json --quests ./quests.json          # dry-run validated KubeJS scripts
 npm run cli -- kubejs --instance ./my-pack --def ./scripts.json --quests ./quests.json --apply  # write it (backup taken first)
 npm run cli -- kubejs --instance ./my-pack --quests ./quests.json --describe "reward a diamond when bake_bread completes"  # NL draft → validate → dry-run
@@ -330,8 +334,14 @@ Honest state of the project, so nothing here is a surprise:
   one of those must already be installed. `launch` itself only resolves and runs
   the JVM command with the pinned Java and heap, auto-routing a crash into
   diagnosis ([ADR 0007](./docs/decisions/0007-local-launch-adapter.md)).
-- **NL features need an API key.** Without `NVIDIA_API_KEY` or `GEMINI_API_KEY`,
-  `assistant` and `--describe` fall back to the deterministic flow.
+- **NL features need a language model.** Use an API key (`NVIDIA_API_KEY`,
+  `GEMINI_API_KEY`) **or** your own **Claude Code** or **Codex** sign-in (Claude / ChatGPT
+  plan, no key — [spec 0031](./specs/0031-subscription-cli-models/spec.md)). Choose with
+  `MPA_LLM_PROVIDER=nvidia|google|claude-code|codex`; unset, a key wins, then a signed-in
+  Claude Code, then a signed-in Codex. With none, `assistant` and `--describe` fall back to the
+  deterministic flow. Through a sign-in your messages go to Anthropic or OpenAI and count against
+  that plan's limits; the CLI is only asked to answer (its own tools are off, it sees an empty
+  folder).
 - **Windows-developed, cross-platform by construction.** Nothing is
   Windows-specific in the core, but Linux/macOS get less day-to-day exercise.
 

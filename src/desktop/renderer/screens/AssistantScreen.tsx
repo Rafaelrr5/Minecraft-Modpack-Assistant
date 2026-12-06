@@ -4,8 +4,9 @@
  *
  * Three rules shape this screen (spec 0022 FR-7 / AC-5):
  *  - **Say what leaves the computer before anything does.** The screen first shows which language
- *    model would be used and what would be sent to it, and the user must tick an acknowledgement and
- *    press Start. Reading that information contacts nothing.
+ *    model would be used, which company receives the conversation and by which route (an API key, or
+ *    the user's own Claude Code / Codex sign-in — spec 0031), and the user must tick an
+ *    acknowledgement and press Start. Reading that information sends nothing to any provider.
  *  - **No key is not an error.** Without a configured key the assistant still runs, asking structured
  *    questions instead (the same deterministic mode as `mpa assistant`), and says so.
  *  - **Writing stays a separate, explicit decision.** The assistant only ever plans a build; writing
@@ -115,11 +116,24 @@ export function AssistantScreen({ expert }: AssistantScreenProps): JSX.Element {
                   <strong>What leaves this computer if you use it:</strong>
                 </p>
                 <ul className="list">
+                  {info.egress !== undefined && (
+                    <li>
+                      <strong>{info.egress}</strong>
+                    </li>
+                  )}
                   <li>
                     Everything you type here, and what the assistant finds out about your pack (the
                     brief, mod names and versions, check results), is sent to {info.providerLabel}.
                   </li>
-                  <li>Your key stays in this computer&apos;s settings and is never shown.</li>
+                  {info.access === 'sign-in' ? (
+                    <li>
+                      {info.providerLabel} uses your own sign-in directly; this app never sees or
+                      stores it. {info.providerLabel} is only asked to answer here — it is not given
+                      your files or allowed to run anything.
+                    </li>
+                  ) : (
+                    <li>Your key stays in this computer&apos;s settings and is never shown.</li>
+                  )}
                   <li>Mod details are looked up on Modrinth, with or without the model.</li>
                   <li>
                     Facts about compatibility and conflicts always come from the app&apos;s own
@@ -154,8 +168,9 @@ export function AssistantScreen({ expert }: AssistantScreenProps): JSX.Element {
                 computer. Mod details are still looked up on Modrinth.
               </p>
               <p className="muted small-note">
-                To use a language model, add a key to this computer&apos;s settings and reopen the
-                app, or use the structured screens (Discover, Resolve) directly.
+                To use a language model, sign in to Claude Code or Codex with your own account, or add
+                a key to this computer&apos;s settings, then reopen the app — or use the structured
+                screens (Discover, Resolve) directly.
               </p>
               {expert && <p className="muted small-note">{info.note}</p>}
             </div>

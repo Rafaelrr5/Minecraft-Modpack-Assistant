@@ -282,11 +282,9 @@ export async function runKubeJsCli(options: KubeJsOptions): Promise<number> {
   const write = (text: string): boolean => process.stdout.write(text);
 
   if (options.describe !== undefined) {
-    const choice = selectAuthoringChatModel();
-    if (!choice.chatModel) {
-      process.stderr.write(`${choice.note}\n`);
-      return 2;
-    }
+    const choice = await selectAuthoringChatModel();
+    process.stderr.write(`${choice.note}\n`);
+    if (!choice.chatModel) return 2;
     return runKubeJsAuthoring(
       options.describe,
       common,

@@ -299,7 +299,18 @@ export function KubeJsScreen({ expert }: KubeJsScreenProps): JSX.Element {
         />
       )}
 
-      {detail?.testBoot !== undefined && <TestBootOutcome result={detail.testBoot} expert={expert} />}
+      {detail?.testBoot !== undefined && (
+        <TestBootOutcome
+          result={detail.testBoot}
+          expert={expert}
+            onTryAgain={() => void run(true)}
+            onKeepWithoutTest={() => {
+              setTestChoices({ ...testChoices, noTestBoot: true });
+              setConfirming(true);
+            }}
+            busy={busy}
+        />
+      )}
 
       {result && previewed && !applied && !confirming && plan !== undefined && detail?.testBoot === undefined && (
         <Outcome

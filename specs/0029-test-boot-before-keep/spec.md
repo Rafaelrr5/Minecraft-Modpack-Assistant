@@ -7,7 +7,7 @@
 | | |
 | --- | --- |
 | **Spec ID** | `0029` |
-| **Status** | `done` (Fabric on Windows; see `evidencias/live-run-2026-12-04.md` for what was not exercised live) |
+| **Status** | `done` (Fabric on Windows; see `evidencias/live-run-2026-12-04.md` for what was not exercised live; the 2026-12-06 amendment to FR-12/FR-13 in `evidencias/live-run-2026-12-06-not-right-now.md`) |
 | **Roadmap phase** | Phase 4 — Build, Launch & Crash Diagnosis + Phase 6 — Updates & Maintenance |
 | **Author / date** | Project owner + Claude · 2026-12-04 |
 | **Related specs** | Scoped by [ADR 0010](../../docs/decisions/0010-built-in-scope-pack-safety.md); needs [ADR 0011](../../docs/decisions/0011-test-boot-runner-downloads-game-files.md) (accepted 2026-12-04), which narrows [ADR 0009](../../docs/decisions/0009-launcher-handoff-for-client-launch.md) for test boots only. **Amends** `0028` (history entries carry the test result, FR-14) and `0019` FR-3 (a one-time consent covers automatic test boots, FR-8). **Extends** `0010` (wrong-Minecraft-version failures name the mod, FR-16). Uses `0018` (hash-verified jars), `0007` (suspected conflicts), `0022` (parity), `0025` (Prism layout), `0027` (memory, once it exists). |
@@ -145,6 +145,24 @@ their pack (jar files), not the sub-mods a loader reports.
   not found, free memory is below the pack's `-Xmx`, free disk is below what the boot needs, a
   download failed verification, or the user has not given FR-8 consent.
 
+  *(Amended 2026-12-06:)* These reasons are of two kinds, and they are treated differently
+  (FR-13):
+
+  - **Cannot be tested here** — the loader, the platform, the helper build for this Minecraft
+    version, the required Java not being installed, and the user not having turned test boots on
+    (or having turned them off). Waiting does not change any of them. *No Java* belongs here: the
+    user can fix it by installing the Java version the result names, but not by trying again, and
+    refusing every change until then would block all edits on a PC whose launcher brings its own
+    Java.
+  - **Cannot be tested right now** — free memory below the pack's `-Xmx`, free disk below what the
+    boot needs, a download that failed or did not match its checksum, a test copy that could not be
+    set up, and another test boot of the same pack still running (FR-10). These pass with time or a
+    retry. The owner's 16 GB laptop measured 0.5–2 GB free on ordinary days (1293 MB at the
+    amendment's live run), so a change was kept untested only because of that moment.
+
+  Before refusing for low memory, the system checks free memory again three times, ten seconds
+  apart (about 30 s), and says so while it waits. It never closes the user's programs.
+
 ### Results
 
 - **FR-13 — Outcomes and what happens to the change.** One list of outcomes is used everywhere:
@@ -156,11 +174,25 @@ their pack (jar files), not the sub-mods a loader reports.
   | `untestable` | every mod the request adds or updates was left out | applied, labelled "this change could not be tested" | not tested |
   | `failed` | error, crash or fatal log line | **not applied** | — (nothing written) |
   | `timed-out` | no result within the limit | **not applied** | — |
-  | `not-available` | FR-12 | applied as today (confirm → write → history) | not tested |
+  | `not-available` | FR-12, cannot be tested **here** | applied as today (confirm → write → history) | not tested |
+  | `not-available` | FR-12, cannot be tested **right now** *(amended 2026-12-06)* | **not applied** | — (nothing written) |
   | `skipped` | the user chose to skip (FR-17) | applied | not tested (skipped) |
 
   After `failed` or `timed-out`, an expert can keep the request anyway; it is applied and recorded as
   "kept despite a failed test".
+
+  *(Amended 2026-12-06:)* When the test cannot run right now, the result says why, what to do
+  (close programs, free disk space, check the connection, or simply try again) and the two ways
+  forward: run the same request again, or keep it without a test by skipping the test for this
+  request (FR-17), which is recorded "not tested (skipped)". Keep-anyway is for a test that ran and
+  failed; it does not turn a test that could not run into a kept change. Exit code 1, as for a
+  failed test. Undo is never affected (FR-5).
+  *(Amended 2026-12-06, second:)* A boot that ends with an error but leaves no crash report and
+  nothing the `0010` diagnosis recognises is **unexplained**, not "broken": the request is not kept,
+  the result says the game stopped without saying why (it may have run short of memory), and it gets
+  the same two ways forward as a test that could not run right now. Keep-anyway still applies it, as
+  for any failed test. Seen live: a pack that had passed before stopped this way while generating
+  the spawn area on a laptop with about 1.5 GB free.
 - **FR-14 — In history.** The outcome is stored with the request's `0028` history entry, so history
   shows which changes were proven to start. History entries written before this spec still list and
   undo, shown as "not tested". *(Amends `0028`'s entry format.)*
@@ -254,7 +286,9 @@ their pack (jar files), not the sub-mods a loader reports.
   boots. No account or launcher file is read (file-access check). *(fake + desktop e2e)*
 - **AC-16** — For each FR-12 reason (loader, platform, no helper build, no Java, low memory, low disk,
   failed verification, no consent), the outcome is `not-available` with that reason and the request
-  is applied as today. *(fake)*
+  is applied as today. *(fake)* *(Amended 2026-12-06:)* This now holds for the reasons that cannot
+  be tested here (loader, platform, no helper build, no Java, no consent); the others are AC-26.
+  *(fake; CLI per command: `install`, `build`, `kubejs`, `diagnose --fix`)*
 - **AC-17** — Given a runner or helper whose checksum does not match the pin, then it is deleted and
   not run. A second boot of the same Minecraft version downloads nothing. *(fake; live cache reuse)*
 - **AC-18** — During a test boot, the test boot itself writes nothing outside its test area: the
@@ -272,6 +306,28 @@ their pack (jar files), not the sub-mods a loader reports.
 - **AC-24** — History entries written before this spec list and undo, shown "not tested". *(fake)*
 - **AC-25** — CLI and desktop show the same outcome, wording and choices for AC-1, AC-2, AC-5 and
   AC-11. *(desktop e2e)*
+- **AC-26** *(added 2026-12-06)* — Given the test cannot run right now (low memory, low disk, a
+  failed or unverified download, a test copy that could not be set up, or another boot of the same
+  pack running), then the request is not applied, every file in the game folder keeps its hash, no
+  history entry is written, the exit code is 1, and the result names the reason, what to do and both
+  ways forward. *(fake, per command: `install`, `build`, `kubejs`, `diagnose --fix`; live:
+  `install --apply` on the owner's laptop refused at 1213–1796 MB free for a 2051 MB pack)*
+- **AC-27** *(added 2026-12-06)* — Given the same, keep-anyway still applies nothing; skipping the
+  test for that request applies it and records "not tested (skipped)". *(fake + live)*
+- **AC-28** *(added 2026-12-06)* — Given free memory below the pack's `-Xmx`, then free memory is
+  checked again three times, ten seconds apart, with a message each time; if it recovers, the boot
+  runs; if not, the request is refused as AC-26. *(fake; live: refused after 33 s, and in a second
+  run memory recovered on the last check and the boot ran)*
+- **AC-29** *(added 2026-12-06)* — On the desktop (Build, Install, KubeJS and the crash "Fix this"
+  panel), a test that cannot run right now shows the reason and two buttons, "Try again" and "Keep
+  without testing"; the second asks for the usual confirmation and sends the same request with the
+  skip choice. The screen reads the structured result, never printed text. *(fake: desktop service
+  test; live in the desktop app on the Install screen, 2026-12-06)*
+- **AC-30** *(added 2026-12-06)* — A boot that exits with an error and no crash report or recognised
+  cause is not kept and is not described as breaking the pack; retry and keep-without-testing are
+  offered; keep-anyway still applies it. A recognised cause is still reported as breaking the pack.
+  *(fake: `src/core/testboot/testboot.test.ts`, red on the previous gate; the log shape is the live
+  one from 2026-12-06)*
 
 ## 9. Out of scope
 

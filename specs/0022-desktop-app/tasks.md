@@ -289,12 +289,14 @@
   Discover (brief confirmed) → Resolve (12 mods with the brief's suggestions) → Build preview →
   Confirm → Install check → Confirm → Launch preview. Nothing was written before each Confirm; the
   folder then held the pack description, the launch profile and 12 verified jars. Found and fixed:
-  the Build confirmation always demanded the overwrite tick, even for a fresh folder. Open: the
-  runnable proof (a test boot of that folder) was refused for low free memory on the laptop at the
-  time; and the Launch step's own command is only `java -Xmx…` (by design play goes through the
-  launcher handoff, ADR 0009 / spec 0025), so "runnable" is shown by a test boot, not by Launch.
+  the Build confirmation always demanded the overwrite tick, even for a fresh folder. Runnable: a
+  copy of that folder with its memory set to 1600 MB (the laptop had ~2.6 GB free) reached a world in
+  a real test boot, 12 of 12 mods, 284 s. Play itself goes through the launcher handoff (ADR 0009 /
+  spec 0025), so "runnable" is shown by the test boot, not by Launch.
 - **AC-5** — the no-key screen, disclosure and Start were seen in the running app (2026-12-06
-  e2e + screenshots); a session with a real model key has not been run.
+  e2e + screenshots); with spec 0031 the app found the Codex sign-in and showed its disclosure. A full
+  model conversation inside the desktop window has not been run (the same session ran live in the
+  CLI through Codex).
 - **T-0022-10 runtime** — smoke and e2e passed 2026-12-06; one live model session with a real key
   remains.
 - **T-0022-13** — the UI review.

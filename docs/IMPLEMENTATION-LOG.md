@@ -146,6 +146,56 @@ Phase 0 — toolchain, core domain model, Modrinth provider,
   backups, uploading/publishing, **hosted/sandboxed launch runners + full client bootstrap
   (assets/auth)**, and **Phase 8 (Productization / SaaS)** are next.
 
+## 2026-12-06 — Spec 0029 amendment (a test that can't run right now refuses the change)
+
+- **Integration (same day, AC-30):** the open problem below is closed — a boot that ends with an error
+  but leaves no crash report and no recognised cause is now "unexplained": not kept, not described
+  as breaking the pack, with the same retry / keep-without-testing choices.
+
+- **Why:** on the owner's 16 GB laptop free memory is often 0.5–2 GB, so changes were kept "not
+  tested" only because memory was low at that moment, which weakened "your pack never breaks".
+- **Rule (FR-12/FR-13 amended, AC-26..AC-29; `0030` FR-12/AC-18):** reasons that cannot change by
+  waiting (loader, platform, helper build, no Java, no consent) still apply the change, recorded
+  "not tested". Reasons that pass with time (low memory, low disk, download failed or unverified,
+  test copy not set up, another boot of the same pack running) now refuse it: nothing written, no
+  history entry, exit 1, a message with the reason, what to do and both ways forward (run it again,
+  or `--no-test-boot`). `--keep-anyway` stays for failed tests only. Low memory is re-checked three
+  times, 10 s apart, before refusing. Undo unchanged.
+- **Where:** `core/testboot/gate.ts` (`TEMPORARY_NOT_AVAILABLE_REASONS`, `temporary` flag, memory
+  re-check), `render.ts`, real ports turn the re-check on; every caller already wrote nothing when
+  `apply` was false. Desktop: "Try again" / "Keep without testing" on Build, Install, KubeJS and the
+  crash "Fix this" panel, from the structured result.
+- **Live:** `install --apply` refused at 1213–1796 MB free (pack needs 2051 MB) after 33 s, files
+  unchanged; `--keep-anyway` refused; `--no-test-boot` kept it, recorded "not tested (skipped)". In
+  the app the refusal showed both buttons and "Keep without testing" installed after Confirm —
+  [`evidencias/live-run-2026-12-06-not-right-now.md`](../specs/0029-test-boot-before-keep/evidencias/live-run-2026-12-06-not-right-now.md).
+- **Found (fixed in the integration, AC-30):** in one app run memory recovered on the last re-check and the boot started,
+  then the game stopped while creating the world (exit 1, no crash report): a healthy pack was
+  refused as "would stop your pack from starting". Such an unexplained stop is no longer called
+  broken (see AC-30 above); it is still refused, with retry or keep-without-testing.
+
+## 2026-12-06 — Spec 0031 (language model through a Claude Code or Codex sign-in)
+
+- **What:** two more `ChatModel` providers, `claude-code` and `codex`
+  (`src/integration/claude-code/`, `src/integration/codex/`, shared `src/integration/agent-cli/`),
+  so `assistant`, `quests`/`kubejs --describe` and the desktop Assistant work with the user's own
+  Claude / ChatGPT plan instead of an API key. Each model turn runs the vendor CLI once as a
+  tool-less model: whole transcript on stdin, answer forced into `{message, tool_calls}` by the CLI's
+  JSON-schema option and validated again, fresh empty temp folder deleted after, no shell (native
+  executable, npm `.cmd` shims followed to it), time and size bounds with a process-tree kill, API-key
+  variables removed so the sign-in is used ([ADR 0013](./decisions/0013-sign-in-cli-as-language-model.md)).
+- **Selection:** `MPA_LLM_PROVIDER` accepts `claude-code` / `codex`; unset, API keys still win
+  (NVIDIA → Google), then a signed-in Claude Code (`claude auth status`), then Codex
+  (`codex login status`). `resolveLlmProvider` is now async with an injectable sign-in check;
+  selectors take `ChatModelDeps`. A missing/expired sign-in says "sign in with that tool", never asks
+  for a key; the no-model fallback is unchanged.
+- **Disclosure:** CLI notes and the desktop Assistant (`AssistantInfo.access`, `.egress`) name the
+  company and route ("to OpenAI through your Codex sign-in (your ChatGPT plan's limits apply)").
+- **Live:** through Codex — a guided session with `build_brief`, `resolve_mods`, `run_preflight`
+  calls, and `quests`/`kubejs --describe` dry-runs ([evidence](../specs/0031-subscription-cli-models/evidencias/live-codex-2026-12-06.md)).
+  Claude Code was signed out here: its plain sign-in message shown live; a live Claude conversation is
+  pending the owner's `claude auth login`.
+
 ## 2026-12-06 — Spec 0022 T-0022-10 (Discover and Assistant screens)
 
 - **Desktop:** the last two `planned` capabilities now have screens; every capability in

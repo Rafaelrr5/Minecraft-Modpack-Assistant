@@ -55,6 +55,13 @@ export interface TestBootResult {
   readonly keptDespiteFailure?: boolean;
   /** Set for `not-available`. */
   readonly notAvailableReason?: NotAvailableReason;
+  /**
+   * True when the test could not run *right now* (low memory or disk, a download or setup problem,
+   * another boot of this pack running): the request was not applied and nothing was written. The
+   * user can run the same request again, or keep it without a test by skipping the test boot
+   * (FR-12/FR-13, amended 2026-12-06). Keep-anyway does not apply: it is for failed tests only.
+   */
+  readonly temporary?: boolean;
   /** One plain-language sentence for the user (P8). */
   readonly message: string;
   readonly durationMs?: number;

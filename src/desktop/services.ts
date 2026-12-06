@@ -473,8 +473,9 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
       const { write, output } = collector(onLog);
       const choice = ports.chatModel
         ? { chatModel: ports.chatModel, note: '' }
-        : selectAuthoringChatModel();
+        : await selectAuthoringChatModel();
       if (!choice.chatModel) return { exitCode: 2, output: `${choice.note}\n` };
+      if (choice.note !== '') write(`${choice.note}\n`); // who receives the description (spec 0031)
       let detail: QuestsRunDetail | undefined;
       const exitCode = await runQuestsAuthoring(
         description,
@@ -507,8 +508,9 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
       const { write, output } = collector(onLog);
       const choice = ports.chatModel
         ? { chatModel: ports.chatModel, note: '' }
-        : selectAuthoringChatModel();
+        : await selectAuthoringChatModel();
       if (!choice.chatModel) return { exitCode: 2, output: `${choice.note}\n` };
+      if (choice.note !== '') write(`${choice.note}\n`); // who receives the description (spec 0031)
       let detail: KubeJsRunDetail | undefined;
       const exitCode = await runKubeJsAuthoring(
         description,

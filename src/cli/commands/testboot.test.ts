@@ -21,7 +21,7 @@ import {
 } from '../../core/index.ts';
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { PackwizFormat } from '../../integration/packwiz/index.ts';
-import { runInstall } from './install.ts';
+import { type InstallRunDetail, runInstall } from './install.ts';
 import { consentText, runTestBootCommand } from './testboot.ts';
 import type { TestBootPorts } from './testboot-gate.ts';
 
@@ -150,6 +150,73 @@ test('spec 0029 AC-10/AC-11 (install): --no-test-boot skips; --keep-anyway keeps
   const [id] = await readdir(path.join(keepDir, '.mpa-backups'));
   const entry = JSON.parse(await readFile(path.join(keepDir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
   assert.equal(entry.testBoot.keptDespiteFailure, true);
+});
+
+// ---- spec 0029 FR-12/FR-13 (amended 2026-12-06): a test that can't run *right now* refuses the change.
+
+/** The same fake ports, on a machine with only 600 MB free (the owner's laptop on a busy day). */
+function lowMemoryPorts(): TestBootPorts {
+  const { ports } = fakePorts({});
+  return {
+    ...ports,
+    runner: {
+      ...ports.runner,
+      availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: 600 * 1024 ** 2, freeDiskBytes: 100 * 1024 ** 3 }),
+    },
+  };
+}
+
+test('spec 0029 AC-26 (install): low memory right now writes nothing, records nothing, exits 1 and offers both ways forward', async (t) => {
+  const dir = await builtInstance(t);
+  const before = await filesUnder(dir);
+  let out = '';
+  let detail: InstallRunDetail | undefined;
+  const code = await runInstall(
+    { instancePath: dir, apply: true },
+    transport,
+    { packFormat: new PackwizFormat(), instanceFs: new GuardedInstanceFs(), testBoot: lowMemoryPorts() },
+    (s) => (out += s),
+    (d) => (detail = d),
+  );
+  assert.equal(code, 1);
+  assert.deepEqual(await filesUnder(dir), before, 'no jar, no backup, no history entry');
+  assert.match(out, /can't run right now: there is not enough free memory for this pack \(600 MB free, the pack uses 2048 MB\)/);
+  assert.match(out, /Nothing was changed\. Close some programs/);
+  assert.match(out, /run the same command again, or keep it without a test by adding --no-test-boot/);
+  assert.equal(detail?.testBoot?.temporary, true, 'the structured result says it is temporary');
+  assert.equal(detail?.testBoot?.notAvailableReason, 'low-memory');
+  assert.equal(detail?.result, undefined, 'the apply step never ran');
+});
+
+test('spec 0029 AC-27 (install): --keep-anyway does not keep it untested; --no-test-boot does, recorded "skipped"', async (t) => {
+  const dir = await builtInstance(t);
+  const before = await filesUnder(dir);
+  const ports = { packFormat: new PackwizFormat(), instanceFs: new GuardedInstanceFs(), testBoot: lowMemoryPorts() };
+  assert.equal(await runInstall({ instancePath: dir, apply: true, testBoot: { keepAnyway: true } }, transport, ports, () => {}), 1);
+  assert.deepEqual(await filesUnder(dir), before);
+
+  assert.equal(await runInstall({ instancePath: dir, apply: true, testBoot: { noTestBoot: true } }, transport, ports, () => {}), 0);
+  assert.ok((await readdir(path.join(dir, 'mods'))).includes('lithium-fabric-0.15.4+mc1.21.1.jar'));
+  const [id] = await readdir(path.join(dir, '.mpa-backups'));
+  const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
+  assert.deepEqual(entry.testBoot, { outcome: 'skipped' });
+});
+
+test('spec 0029 AC-16 (install): a reason waiting cannot fix (no Java 21) still applies and records "not tested"', async (t) => {
+  const dir = await builtInstance(t);
+  const { ports } = fakePorts({});
+  let out = '';
+  const code = await runInstall(
+    { instancePath: dir, apply: true },
+    transport,
+    { packFormat: new PackwizFormat(), instanceFs: new GuardedInstanceFs(), testBoot: { ...ports, launcher: { discoverJdks: async () => [] } } },
+    (s) => (out += s),
+  );
+  assert.equal(code, 0);
+  assert.match(out, /Not tested: the Java version this pack needs was not found/);
+  const [id] = await readdir(path.join(dir, '.mpa-backups'));
+  const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
+  assert.deepEqual(entry.testBoot, { outcome: 'not-available' });
 });
 
 test('spec 0029 AC-15 (testboot): consent shows all three points, --yes records it, --withdraw removes it', async () => {

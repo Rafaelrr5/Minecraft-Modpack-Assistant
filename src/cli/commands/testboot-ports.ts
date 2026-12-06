@@ -12,5 +12,8 @@ export function realTestBootPorts(): TestBootPorts {
     runner: createTestBootRunner(),
     launcher: createGameLauncher(),
     settings: new FileTestBootSettingsStore(),
+    // Free memory often recovers within seconds: three more checks, 10 s apart (about 30 s), before
+    // the change is refused for low memory (spec 0029 FR-12, amended 2026-12-06).
+    memoryWait: { checks: 3, intervalMs: 10_000 },
   };
 }

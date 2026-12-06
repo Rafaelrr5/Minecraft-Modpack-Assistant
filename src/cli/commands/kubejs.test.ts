@@ -6,14 +6,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { type InstanceFs, type ScriptDefinition } from '../../core/index.ts';
+import { type InstanceFs, type ScriptDefinition, renderLaunchProfileJson } from '../../core/index.ts';
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { VmScriptValidator } from '../../integration/script-validator/index.ts';
-import { runKubeJs, runKubeJsAuthoring } from './kubejs.ts';
+import { type KubeJsRunDetail, runKubeJs, runKubeJsAuthoring } from './kubejs.ts';
+import type { TestBootPorts } from './testboot-gate.ts';
 import { helpText } from './help.ts';
 import { farmingScriptsDefinition } from '../../core/scripts/__fixtures__/farming-scripts.def.ts';
 import { farmingDefinition } from '../../core/quests/__fixtures__/farming.def.ts';
@@ -104,6 +106,104 @@ test('AC-1/AC-6: --apply writes through the guard after a backup; the file compi
     const compiled = await new VmScriptValidator().check(written);
     assert.equal(compiled.ok, true, compiled.error);
     assert.match(out, /Scripts written/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- spec 0029 FR-12/FR-13 (amended 2026-12-06): scripts are refused when the test can't run right now.
+
+function kubeTestBoot(over: { freeMemoryBytes?: number; consent?: boolean } = {}): TestBootPorts {
+  return {
+    runner: {
+      availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: over.freeMemoryBytes ?? 64 * 1024 ** 3, freeDiskBytes: 500 * 1024 ** 3 }),
+      prepare: async () => ({ ok: true }),
+      run: async () => ({ kind: 'exited', exitCode: 0, worldEntered: true, logText: '', durationMs: 30_000 }),
+      clearCache: async () => ({ freedBytes: 0 }),
+      cacheLocation: () => '/cache',
+    },
+    launcher: { discoverJdks: async () => [{ majorVersion: 21, javaPath: 'java' }] },
+    settings: { read: async () => (over.consent === false ? {} : { consent: { givenAt: 'now' } }), write: async () => {} },
+  };
+}
+
+async function fabricInstance(): Promise<string> {
+  const dir = await tempInstance();
+  await writeFile(
+    path.join(dir, 'mpa-launch.json'),
+    renderLaunchProfileJson({
+      name: 'Scripts',
+      minecraftVersion: '1.21.1',
+      loader: { family: 'fabric', version: '0.20.1' },
+      java: { majorVersion: 21, rationale: 'x' },
+      memory: { xmxMb: 2048, jvmArgs: ['-Xmx2048m'], rationale: 'x' },
+      source: 'packwiz',
+      generatedBy: 'test',
+    }),
+  );
+  return dir;
+}
+
+async function sha256Tree(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const walk = async (rel: string): Promise<void> => {
+    for (const e of await readdir(path.join(dir, rel), { withFileTypes: true })) {
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) await walk(child);
+      else out[child] = createHash('sha256').update(await readFile(path.join(dir, child))).digest('hex');
+    }
+  };
+  await walk('');
+  return out;
+}
+
+test('0029 AC-26 (kubejs, amended 2026-12-06): low memory right now writes no script and exits 1; --no-test-boot writes it', async () => {
+  const dir = await fabricInstance();
+  try {
+    const before = await sha256Tree(dir);
+    const ports = { instanceFs: new GuardedInstanceFs(), scriptValidator: new VmScriptValidator(), testBoot: kubeTestBoot({ freeMemoryBytes: 600 * 1024 ** 2 }) };
+    let out = '';
+    let detail: KubeJsRunDetail | undefined;
+    const code = await runKubeJs(
+      farmingScriptsDefinition,
+      { instancePath: dir, apply: true, questDefinition: farmingDefinition },
+      ports,
+      (t) => (out += t),
+      (d) => (detail = d),
+    );
+    assert.equal(code, 1);
+    assert.deepEqual(await sha256Tree(dir), before, 'no script, no backup, no history entry');
+    assert.match(out, /can't run right now/);
+    assert.equal(detail?.testBoot?.temporary, true);
+
+    const skipped = await runKubeJs(
+      farmingScriptsDefinition,
+      { instancePath: dir, apply: true, questDefinition: farmingDefinition, testBoot: { noTestBoot: true } },
+      ports,
+      () => {},
+    );
+    assert.equal(skipped, 0);
+    assert.ok((await readFile(path.join(dir, SCRIPT_REL), 'utf8')).length > 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('0029 AC-16 (kubejs): with test boots off (no consent) the script is written and recorded "not tested"', async () => {
+  const dir = await fabricInstance();
+  try {
+    let out = '';
+    const code = await runKubeJs(
+      farmingScriptsDefinition,
+      { instancePath: dir, apply: true, questDefinition: farmingDefinition },
+      { instanceFs: new GuardedInstanceFs(), scriptValidator: new VmScriptValidator(), testBoot: kubeTestBoot({ consent: false }) },
+      (t) => (out += t),
+    );
+    assert.equal(code, 0, out);
+    assert.match(out, /Not tested: test boots are off/);
+    const [id] = await readdir(path.join(dir, '.mpa-backups'));
+    const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
+    assert.deepEqual(entry.testBoot, { outcome: 'not-available' });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

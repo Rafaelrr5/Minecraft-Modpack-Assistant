@@ -9,7 +9,7 @@
 > change, new format) → update here first, note date, let dependent specs
 > follow. No source = *unverified* until confirmed.
 >
-> **Last reviewed:** 2026-06-03 (§11 added 2026-12-06). Minecraft + ecosystem move fast; re-verify
+> **Last reviewed:** 2026-06-03 (§11 and §12 added 2026-12-06). Minecraft + ecosystem move fast; re-verify
 > version-specific claims before trusting them in code.
 
 ---
@@ -667,6 +667,68 @@ named `prismlauncher` (`prismlauncher.exe` on Windows) [S34].
 
 ---
 
+## 12. Sign-in-based language models (Claude Code, Codex)
+
+Feeds spec `0031` / [ADR 0013](./decisions/0013-sign-in-cli-as-language-model.md). Checked 2026-12-06
+against the official docs below **and** each CLI's `--help` on this machine (Claude Code 2.1.282,
+Codex CLI 0.153.4). Flags change between versions — re-verify on a major upgrade.
+
+### 12.1 Claude Code (`claude`)
+
+- **Non-interactive run:** `-p`/`--print`; the prompt is read from stdin when piped. `--output-format
+  json` prints one result object; with `--json-schema <schema>` the validated answer is in
+  `structured_output`, and a run is failed when `is_error` is `true` or `structured_output` is absent
+  [S48] [S50]. Measured result fields: `type`, `subtype`, `is_error`, `result`, `session_id`, `usage`,
+  `modelUsage`, `total_cost_usd`, `num_turns`, `terminal_reason`.
+- **Model-only switches:** `--system-prompt` replaces the whole default prompt; `--tools ""` disables
+  all built-in tools (it does not affect MCP tools — deny those with `--disallowedTools "mcp__*"`);
+  `--strict-mcp-config` skips MCP servers from `.mcp.json`, `~/.claude.json` and plugins;
+  `--setting-sources` picks which of user/project/local settings load (empty = none);
+  `--disable-slash-commands` disables skills/commands; `--no-session-persistence` saves no session
+  (print mode only) [S48].
+- **Auth order** (first match wins): cloud-provider switches (`CLAUDE_CODE_USE_BEDROCK|VERTEX|
+  FOUNDRY`) → `ANTHROPIC_AUTH_TOKEN` → `ANTHROPIC_API_KEY` (always used in `-p` when present) →
+  `apiKeyHelper` → `CLAUDE_CODE_OAUTH_TOKEN` → profiles → the subscription sign-in from `/login` [S49].
+  So removing the first three from the environment (and loading no settings) leaves the sign-in.
+  `--bare` would *not* work: it never reads OAuth [S48] [S49].
+- **Sign-in check:** `claude auth status` prints JSON and exits 0 when logged in, 1 when not;
+  `authMethod` ∈ `none`, `claude.ai`, `oauth_token`, `api_key`, `api_key_helper`, `third_party` [S48].
+  Measured signed-out: `{"loggedIn": false, "authMethod": "none", …}`, exit 1. Sign in with
+  `claude auth login` [S48].
+
+### 12.2 Codex CLI (`codex`)
+
+- **Non-interactive run:** `codex exec`; `-` (or no prompt) reads the prompt from stdin; progress goes
+  to stderr, the final message to stdout; `-o/--output-last-message <file>` also writes it to a file;
+  `--output-schema <file>` makes the final answer match a JSON Schema [S51] [S52].
+- **Sandboxing switches:** `exec` defaults to a read-only sandbox (`--sandbox read-only` makes it
+  explicit); `approval_policy = "never"` is the non-interactive policy (`-c` overrides config) [S51]
+  [S52]; `--ignore-user-config` skips `$CODEX_HOME/config.toml` while auth still uses `CODEX_HOME`;
+  `--ignore-rules` skips execpolicy rules; `--ephemeral` writes no session files;
+  `--skip-git-repo-check` allows a non-repository folder; `-C/--cd` sets the working root;
+  `--disable <feature>` turns a feature off [S51] [S52]. Measured: with `shell_tool`, `unified_exec`,
+  `apps`, `plugins`, `multi_agent`, `browser_use`, `computer_use`, `image_generation`, `view_image`,
+  `hooks` disabled, Codex reported no shell tool and could not run a command; no session file was
+  written.
+- **Auth:** `codex exec` reuses the saved CLI sign-in by default; `CODEX_API_KEY` (and an
+  `OPENAI_API_KEY` login) are the API-key route [S51]. `codex login status` prints the active method
+  and exits 0 when logged in [S52]; measured text for a ChatGPT sign-in: `Logged in using ChatGPT`.
+  Sign in with `codex login` [S52].
+
+### 12.3 Starting them on Windows without a shell
+
+- npm installs a `.cmd` shim; Node runs `.bat`/`.cmd` only through a shell or `cmd.exe`, and since
+  the April 2024 security release refuses them in `spawn` without `shell` (CVE-2024-27980) [S53].
+  `cmd.exe` re-parses every argument, so the adapters start the **native executable** instead.
+- Where it lives (measured): Claude Code's native installer puts `claude.exe` on `PATH`; its npm
+  package ships `node_modules/@anthropic-ai/claude-code/bin/claude.exe` (the shim calls it directly).
+  The Codex npm launcher (`bin/codex.js`, Apache-2.0) runs
+  `@openai/codex-<platform>/vendor/<target-triple>/bin/codex(.exe)`, e.g.
+  `x86_64-pc-windows-msvc` for Windows x64 [S52].
+- Killing a whole tree on Windows: `taskkill /pid <pid> /T /F` [S53].
+
+---
+
 ## Sources
 
 > Links = research trail. Per the maintenance note, **re-verify
@@ -719,3 +781,9 @@ named `prismlauncher` (`prismlauncher.exe` on Windows) [S34].
 - **[S45]** Modrinth project pages (descriptions/categories, read 2026-12-06): Iris <https://modrinth.com/mod/iris>, Oculus <https://modrinth.com/mod/oculus>, Voxy <https://modrinth.com/mod/voxy>, Valkyrien Skies <https://modrinth.com/mod/valkyrien-skies>, Sound Physics Remastered <https://modrinth.com/mod/sound-physics-remastered>, Terralith <https://modrinth.com/mod/terralith>, Tectonic <https://modrinth.com/mod/tectonic>
 - **[S46]** Removing mods from a modded world — missing registry entries, blocks become air, items vanish, irreversible once accepted: <https://mc-node.net/blog/en/update-modpack-without-losing-world> (community guide; matches Forge/NeoForge behaviour, re-verify per loader)
 - **[S47]** "How to safely remove a mod from an existing Minecraft world" — <https://jaakoby.github.io/guides/removing-a-mod-from-an-existing-world.html> and <https://jaakoby.github.io/fix/registry-remap.html> (community guide)
+- **[S48]** Claude Code CLI reference — commands (`claude auth status` JSON, exit codes, `authMethod`; `claude auth login`) and flags (`-p`, `--output-format`, `--json-schema`, `--system-prompt`, `--tools`, `--disallowedTools`, `--strict-mcp-config`, `--setting-sources`, `--disable-slash-commands`, `--no-session-persistence`, `--bare`), read 2026-12-06: <https://code.claude.com/docs/en/cli-reference>; plus `claude --help` of Claude Code 2.1.282 (measured)
+- **[S49]** Claude Code authentication — authentication precedence (cloud providers → `ANTHROPIC_AUTH_TOKEN` → `ANTHROPIC_API_KEY` → `apiKeyHelper` → `CLAUDE_CODE_OAUTH_TOKEN` → profiles → subscription `/login`), read 2026-12-06: <https://code.claude.com/docs/en/authentication>
+- **[S50]** Claude Code structured outputs — `structured_output` on the result, `is_error` / missing output = failure: <https://code.claude.com/docs/en/agent-sdk/structured-outputs>
+- **[S51]** Codex non-interactive mode — `codex exec`, stdin prompt (`-`), read-only default, `--ephemeral`, `--ignore-user-config`, `--ignore-rules`, `--output-schema`, `-o`, saved CLI auth by default, `CODEX_API_KEY`, `--skip-git-repo-check`, read 2026-12-06: <https://developers.openai.com/codex/noninteractive>
+- **[S52]** Codex CLI reference (`codex login status` exits 0 when logged in; `--sandbox`, `--ask-for-approval never`, `-c`, `--output-schema`, `-o`) and configuration reference (`approval_policy = never` for non-interactive runs): <https://developers.openai.com/codex/cli/reference> · <https://developers.openai.com/codex/config-reference>; plus `codex exec --help`, `codex login --help`, `codex features list` of Codex CLI 0.153.4 and its npm launcher `bin/codex.js` (measured)
+- **[S53]** Node.js `child_process` — spawning `.bat`/`.cmd` files on Windows needs a shell or `cmd.exe`: <https://nodejs.org/api/child_process.html#spawning-bat-and-cmd-files-on-windows>; April 2024 security release (CVE-2024-27980, `spawn` refuses `.bat`/`.cmd` without `shell`): <https://nodejs.org/en/blog/vulnerability/april-2024-security-releases-2>; `taskkill /T /F`: <https://learn.microsoft.com/windows-server/administration/windows-commands/taskkill>

@@ -32,6 +32,8 @@ export function CrashFixPanel({ instancePath, crashPath, expert, categoryLabel }
   const [error, setError] = useState<string | null>(null);
   const [listed, setListed] = useState<CapabilityResult<DiagnoseFixRunDetail> | null>(null);
   const [preview, setPreview] = useState<{ proposal: Proposal; result: CapabilityResult<DiagnoseFixRunDetail> } | null>(null);
+  // The preview that was last confirmed: "Try again" and "Keep without testing" re-run it (spec 0029 FR-13).
+  const [lastConfirmed, setLastConfirmed] = useState<typeof preview>(null);
   const [applied, setApplied] = useState<CapabilityResult<DiagnoseFixRunDetail> | null>(null);
   const [choices, setChoices] = useState<TestBootChoiceState>(INITIAL_TEST_BOOT_CHOICES);
   const [allowRemoval, setAllowRemoval] = useState(false);
@@ -73,10 +75,11 @@ export function CrashFixPanel({ instancePath, crashPath, expert, categoryLabel }
       },
     );
 
-  const confirm = (): Promise<void> => {
-    if (!preview) return Promise.resolve();
+  const confirm = (target = preview): Promise<void> => {
+    if (!target) return Promise.resolve();
+    setLastConfirmed(target);
     return call(
-      () => window.mpa.diagnoseFix({ ...base, pick: String(preview.proposal.number), apply: true, ...testBootFlags(choices) }),
+      () => window.mpa.diagnoseFix({ ...base, pick: String(target.proposal.number), apply: true, ...testBootFlags(choices) }),
       (r) => {
         setApplied(r);
         setPreview(null);
@@ -184,7 +187,18 @@ export function CrashFixPanel({ instancePath, crashPath, expert, categoryLabel }
         </>
       )}
 
-      {appliedData?.testBoot && <TestBootOutcome result={appliedData.testBoot} expert={expert} />}
+      {appliedData?.testBoot && (
+        <TestBootOutcome
+          result={appliedData.testBoot}
+          expert={expert}
+          onTryAgain={() => void confirm(lastConfirmed)}
+          onKeepWithoutTest={() => {
+            setChoices({ ...choices, noTestBoot: true });
+            setPreview(lastConfirmed);
+          }}
+          busy={busy}
+        />
+      )}
       {applied && appliedData?.applied === true && (
         <Outcome
           tone="ok"

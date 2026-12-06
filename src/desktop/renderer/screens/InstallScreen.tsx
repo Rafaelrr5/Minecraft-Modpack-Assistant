@@ -219,7 +219,18 @@ export function InstallScreen({ expert }: InstallScreenProps): JSX.Element {
         />
       )}
 
-      {detail?.testBoot !== undefined && <TestBootOutcome result={detail.testBoot} expert={expert} />}
+      {detail?.testBoot !== undefined && (
+        <TestBootOutcome
+          result={detail.testBoot}
+          expert={expert}
+            onTryAgain={() => void run(true)}
+            onKeepWithoutTest={() => {
+              setTestChoices({ ...testChoices, noTestBoot: true });
+              setConfirming(true);
+            }}
+            busy={busy}
+        />
+      )}
 
       {!applied && previewed && !confirming && failed.length === 0 && detail?.result === undefined && detail?.testBoot === undefined && (
         <Outcome

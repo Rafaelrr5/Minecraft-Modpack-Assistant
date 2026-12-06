@@ -227,14 +227,20 @@ export interface DiscoverRunDetail {
 
 /**
  * What the Assistant screen shows **before** anything is sent (spec 0022 FR-7): which provider the
- * `MPA_LLM_PROVIDER` selector would use (or none), and the plain-language reason. Reading this
- * contacts nothing — it only looks at which keys are configured; the key itself never leaves main.
+ * `MPA_LLM_PROVIDER` selector would use (or none), who receives the conversation and by which route
+ * (spec 0031), and the plain-language reason. Reading this sends nothing to any provider — it looks
+ * at which keys are configured, or asks the installed Claude Code / Codex whether you are signed in;
+ * a key or sign-in never leaves main.
  */
 export interface AssistantInfo {
-  /** `null` → no usable key: the session would run without a language model. */
-  readonly provider: 'nvidia' | 'google' | null;
+  /** `null` → no usable key or sign-in: the session would run without a language model. */
+  readonly provider: 'nvidia' | 'google' | 'claude-code' | 'codex' | null;
   /** People-facing provider name, when one is selected. */
   readonly providerLabel?: string;
+  /** `key` → an API key set on this computer; `sign-in` → the user's own Claude Code / Codex sign-in. */
+  readonly access?: 'key' | 'sign-in';
+  /** One sentence: which company receives the conversation, and by which route (spec 0031). */
+  readonly egress?: string;
   /** One sentence: why this provider, or why none. */
   readonly note: string;
 }

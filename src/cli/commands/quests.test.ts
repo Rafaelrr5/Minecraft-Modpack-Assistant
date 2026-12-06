@@ -181,28 +181,63 @@ test('0020: an invalid drafted definition exits 1 and never writes (AC-2)', asyn
   assert.match(out, /unknown-namespace/);
 });
 
-test('0020: --describe with no provider key degrades to a clear message (no model)', () => {
-  const choice = selectAuthoringChatModel({}, () => {
-    throw new Error('should not construct without a key');
-  });
+test('0020: --describe with no provider key degrades to a clear message (no model)', async () => {
+  const choice = await selectAuthoringChatModel(
+    {},
+    {
+      factories: {
+        nvidia: () => {
+          throw new Error('should not construct without a key');
+        },
+      },
+      checkSignIn: () => Promise.resolve('not-installed'),
+    },
+  );
   assert.equal(choice.chatModel, undefined);
   assert.match(choice.note, /NVIDIA_API_KEY|--def/);
 });
 
-test('0021: --describe routes to Google when MPA_LLM_PROVIDER=google + a Google key is set', () => {
+test('0021: --describe routes to Google when MPA_LLM_PROVIDER=google + a Google key is set', async () => {
   const googleStub: ChatModel = {
     id: 'google',
     complete: () => Promise.resolve({ content: '', model: 'gemini', finishReason: 'stop' }),
   };
-  const choice = selectAuthoringChatModel(
+  const choice = await selectAuthoringChatModel(
     { MPA_LLM_PROVIDER: 'google', GEMINI_API_KEY: 'AIza-y' },
-    () => {
-      throw new Error('NVIDIA factory must not be used');
+    {
+      factories: {
+        nvidia: () => {
+          throw new Error('NVIDIA factory must not be used');
+        },
+        google: () => googleStub,
+      },
     },
-    () => googleStub,
   );
   assert.equal(choice.chatModel, googleStub);
   assert.match(choice.note, /Google/);
+});
+
+test('0031: --describe routes to a signed-in Codex and names where the description goes', async () => {
+  const codexStub: ChatModel = {
+    id: 'codex',
+    complete: () => Promise.resolve({ content: '', model: 'codex', finishReason: 'stop' }),
+  };
+  const choice = await selectAuthoringChatModel(
+    { MPA_LLM_PROVIDER: 'codex' },
+    { factories: { codex: () => codexStub }, checkSignIn: () => Promise.resolve('signed-in') },
+  );
+  assert.equal(choice.chatModel, codexStub);
+  assert.match(choice.note, /OpenAI through your Codex sign-in/);
+});
+
+test('0031: --describe with Codex signed out asks to sign in with Codex, not for a key', async () => {
+  const choice = await selectAuthoringChatModel(
+    { MPA_LLM_PROVIDER: 'codex' },
+    { checkSignIn: () => Promise.resolve('signed-out') },
+  );
+  assert.equal(choice.chatModel, undefined);
+  assert.match(choice.note, /codex login/);
+  assert.match(choice.note, /--def/);
 });
 
 test('0020: help documents the --describe authoring flag', () => {

@@ -5,8 +5,9 @@
  * format, a logger) and a readline-queue I/O surface, then hands off to the UI-agnostic session
  * core. All session logic, validation, and safety live in `core/assistant`, not here.
  *
- * Degrades gracefully (FR-6): with `--no-llm`, no `NVIDIA_API_KEY`, or a construction error, it runs
- * the deterministic fallback and says so — never failing because a key is absent.
+ * Degrades gracefully (FR-6): with `--no-llm`, no provider key or CLI sign-in (spec 0031), or a
+ * construction error, it runs the deterministic fallback and says so — never failing because a key
+ * is absent.
  */
 import { parseArgs } from 'node:util';
 import * as readline from 'node:readline';
@@ -17,12 +18,12 @@ import { createModrinthProvider } from '../../integration/modrinth/index.ts';
 import { createOfficialLoaderVersions } from '../../integration/loader-versions/official-loader-versions.ts';
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { PackwizFormat } from '../../integration/packwiz/index.ts';
-import { createNvidiaChatModel } from '../../integration/nvidia/index.ts';
-import { createGoogleChatModel } from '../../integration/google/index.ts';
 import { ConsoleLogger } from '../../integration/logging/console-logger.ts';
 import {
+  type ChatModelDeps,
+  describeEgress,
   describeNoProvider,
-  type LlmProvider,
+  factoryFor,
   providerLabel,
   resolveLlmProvider,
 } from './chat-model-select.ts';
@@ -61,32 +62,28 @@ export interface ChatModelChoice {
 }
 
 /**
- * Decide which chat model (if any) backs this guided session. Pure and injectable (env + factories)
- * so the missing-key / provider-switch fallbacks are testable without network. Honors the
- * `MPA_LLM_PROVIDER` switch (spec 0021); never constructs a model without a key, and never throws —
- * a construction failure degrades to deterministic mode (FR-6).
+ * Decide which chat model (if any) backs this guided session. Injectable (env + factories + sign-in
+ * check) so the missing-key / signed-out / provider-switch fallbacks are testable without network or
+ * processes. Honors the `MPA_LLM_PROVIDER` switch (specs 0021, 0031); never constructs a model
+ * without a key or sign-in, and never throws — a construction failure degrades to deterministic
+ * mode (FR-6). The note names who receives the conversation and by which route (spec 0031).
  */
-export function selectChatModel(
+export async function selectChatModel(
   options: AssistantCliOptions,
   env: Record<string, string | undefined> = process.env,
-  createNvidia: () => ChatModel = createNvidiaChatModel,
-  createGoogle: () => ChatModel = createGoogleChatModel,
-): ChatModelChoice {
+  deps: ChatModelDeps = {},
+): Promise<ChatModelChoice> {
   if (options.noLlm) {
     return { note: 'Language model disabled (--no-llm); running in deterministic mode.' };
   }
-  const resolution = resolveLlmProvider(env);
+  const resolution = await resolveLlmProvider(env, deps.checkSignIn);
   if (!resolution.provider) {
     return { note: `${describeNoProvider(resolution)} Running in deterministic mode.` };
   }
-  const factories: Record<LlmProvider, () => ChatModel> = {
-    nvidia: createNvidia,
-    google: createGoogle,
-  };
   try {
     return {
-      chatModel: factories[resolution.provider](),
-      note: `Using the ${providerLabel(resolution.provider)} chat model for this guided session.`,
+      chatModel: factoryFor(resolution.provider, deps)(),
+      note: `Using the ${providerLabel(resolution.provider)} chat model for this guided session. ${describeEgress(resolution.provider)}`,
     };
   } catch (error) {
     return {
@@ -99,7 +96,7 @@ export function selectChatModel(
 
 /** Wire the real ports around the injected I/O and run a session. Returns a process exit code. */
 export async function runAssistant(io: AssistantIo, options: AssistantCliOptions): Promise<number> {
-  const choice = selectChatModel(options);
+  const choice = await selectChatModel(options);
   io.write(choice.note);
 
   // Logs go to stderr so they never pollute the conversation on stdout (P9 observability).

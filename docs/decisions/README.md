@@ -31,3 +31,4 @@ Middle layer of project's three-layer memory:
 | [0010](./0010-built-in-scope-pack-safety.md) | Built-in scope: only what keeps a pack safe ships inside; the rest is delegated or fetched on demand | accepted |
 | [0011](./0011-test-boot-runner-downloads-game-files.md) | Test boots may download game files through a separate MIT runner (narrows ADR 0009 for test boots only) | accepted |
 | [0012](./0012-gpu-preference-write-outside-instance.md) | The per-program graphics-card preference is the one write outside a game instance: own port, previous value recorded, exact undo, confirmed only by the next game log (narrows the InstanceFs-only rule for spec 0027) | accepted |
+| [0013](./0013-sign-in-cli-as-language-model.md) | The user's own Claude Code / Codex sign-in may serve as the language model: the vendor CLI runs per turn as a tool-less, sandboxed model, never as an agent (spec 0031) | accepted |

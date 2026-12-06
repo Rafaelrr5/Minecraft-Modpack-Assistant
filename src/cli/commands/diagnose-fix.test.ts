@@ -30,10 +30,10 @@ const LOG = readFileSync(
   'utf8',
 );
 
-function testBoot(passed: boolean): TestBootPorts {
+function testBoot(passed: boolean, freeMemoryBytes = 64 * 1024 ** 3): TestBootPorts {
   return {
     runner: {
-      availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: 64 * 1024 ** 3, freeDiskBytes: 500 * 1024 ** 3 }),
+      availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes, freeDiskBytes: 500 * 1024 ** 3 }),
       prepare: async () => ({ ok: true }),
       run: async () =>
         (passed
@@ -186,6 +186,41 @@ test('AC-11: a failed test boot writes nothing and records nothing; keep anyway 
   const [id] = await readdir(path.join(dir, '.mpa-backups'));
   const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
   assert.equal(entry.testBoot.keptDespiteFailure, true);
+});
+
+test('0029 AC-26 (amended 2026-12-06): a fix whose test boot cannot run right now is not kept; --no-test-boot keeps it untested', async () => {
+  const dir = await brokenPack();
+  const before = await snapshot(dir);
+  const lowMemory = ports({ testBoot: testBoot(true, 600 * 1024 ** 2) });
+
+  const refused = await run(dir, [1], { apply: true }, lowMemory);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.detail.applied, false);
+  assert.equal(refused.detail.testBoot?.temporary, true);
+  assert.equal(refused.detail.testBoot?.notAvailableReason, 'low-memory');
+  assert.match(refused.out, /can't run right now/);
+  assert.deepEqual(await snapshot(dir), before, 'every file is byte-identical and no history folder exists');
+
+  const kept = await run(dir, [1], { apply: true, testBoot: { keepAnyway: true } }, lowMemory);
+  assert.equal(kept.code, 1, '--keep-anyway is for failed tests only');
+  assert.deepEqual(await snapshot(dir), before);
+
+  const skipped = await run(dir, [1], { apply: true, testBoot: { noTestBoot: true } }, lowMemory);
+  assert.equal(skipped.code, 0, skipped.out);
+  const [id] = await readdir(path.join(dir, '.mpa-backups'));
+  const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
+  assert.deepEqual(entry.testBoot, { outcome: 'skipped' });
+});
+
+test('0029 AC-16: a fix whose test cannot run on this PC at all (no Java 21) is kept and recorded "not tested"', async () => {
+  const dir = await brokenPack();
+  const noJava = { ...testBoot(true), launcher: { discoverJdks: async () => [] } };
+  const result = await run(dir, [1], { apply: true }, ports({ testBoot: noJava }));
+  assert.equal(result.code, 0, result.out);
+  assert.equal(result.detail.applied, true);
+  const [id] = await readdir(path.join(dir, '.mpa-backups'));
+  const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
+  assert.deepEqual(entry.testBoot, { outcome: 'not-available' });
 });
 
 test('AC-12: a jar whose hash does not match refuses the whole fix; nothing is written', async () => {

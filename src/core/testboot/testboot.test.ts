@@ -304,25 +304,130 @@ test('AC-13: the boot uses the pack\'s Java major and -Xmx; no matching Java is 
   assert.equal(none.apply, true);
 });
 
-test('AC-15/AC-16: every not-available reason applies the request as today and says why', async () => {
+test('AC-15/AC-16 (amended 2026-12-06): a reason that cannot change by waiting applies the request as today and says why', async () => {
   const cases: Array<[string, () => Promise<Awaited<ReturnType<typeof gate>>>]> = [
     ['no-consent', () => gate({}, fakeRunner([]), undefined, settings({}))],
     ['loader', () => gate({ profile: profile('neoforge') }, fakeRunner([]))],
     ['platform', () => gate({}, fakeRunner([], { ok: false, reason: 'platform', detail: 'linux' } as never))],
     ['no-helper-build', () => gate({}, fakeRunner([], { ok: false, reason: 'no-helper-build', detail: '1.7.10' } as never))],
-    ['low-memory', () => gate({}, fakeRunner([], { freeMemoryBytes: 512 * 1024 ** 2 }))],
-    ['low-disk', () => gate({}, fakeRunner([], { freeDiskBytes: 1024 ** 3, downloadBytes: 900 * 1024 ** 2 }))],
+    [
+      'no-java',
+      () =>
+        runTestBootGate(
+          { gameDir: 'C:/p', changes: [addJar('a.jar')], profile: profile(), state },
+          { runner: fakeRunner([]), launcher: { discoverJdks: async () => [] }, settings: settings(), instanceFs: fakeFs([]) },
+        ),
+    ],
   ];
   for (const [reason, run] of cases) {
     const result = await run();
     assert.equal(result.outcome, 'not-available', reason);
     assert.equal(result.notAvailableReason, reason);
     assert.equal(result.apply, true, `${reason}: applied as today`);
+    assert.equal(result.temporary, undefined, `${reason}: not a temporary reason`);
+    assert.match(result.message, /^Not tested: /);
     assert.deepEqual(testBootRecordOf(result), { outcome: 'not-available' });
   }
-  const verification: TestBootRunner = { ...fakeRunner([]), prepare: async () => ({ ok: false, reason: 'verification-failed', detail: 'runner sha256 mismatch' }) };
-  const v = await gate({}, verification);
-  assert.equal(v.notAvailableReason, 'verification-failed');
+});
+
+/** Every reason a test boot cannot run *right now*, each from where it really arises. */
+function temporaryCases(): Array<[string, () => TestBootRunner, RegExp]> {
+  const preparing = (reason: 'download-failed' | 'verification-failed') => (): TestBootRunner => ({
+    ...fakeRunner([]),
+    prepare: async () => ({ ok: false, reason, detail: 'x' }),
+  });
+  return [
+    ['low-memory', () => fakeRunner([], { freeMemoryBytes: 512 * 1024 ** 2 }), /512 MB free, the pack uses 2048 MB\)\. Nothing was changed\. Close some programs/],
+    ['low-disk', () => fakeRunner([], { freeDiskBytes: 1024 ** 3, downloadBytes: 900 * 1024 ** 2 }), /Free some disk space/],
+    ['download-failed', preparing('download-failed'), /internet connection/],
+    ['verification-failed', preparing('verification-failed'), /downloaded fresh/],
+    ['setup-failed', () => fakeRunner([{ kind: 'setup-failed', exitCode: null, worldEntered: false, logText: '', detail: 'copy failed' }]), /Try again in a moment/],
+  ];
+}
+
+test('AC-26 (amended 2026-12-06): a test that cannot run right now refuses the request: not applied, nothing recorded, says why and what to do', async () => {
+  for (const [reason, runner, remedy] of temporaryCases()) {
+    const result = await gate({}, runner());
+    assert.equal(result.outcome, 'not-available', reason);
+    assert.equal(result.notAvailableReason, reason);
+    assert.equal(result.apply, false, `${reason}: not kept untested because of the moment`);
+    assert.equal(result.temporary, true, reason);
+    assert.equal(testBootRecordOf(result), undefined, `${reason}: no history entry`);
+    assert.match(result.message, /can't run right now/, reason);
+    assert.match(result.message, /Nothing was changed/, reason);
+    assert.match(result.message, remedy, reason);
+    const printed = renderTestBoot(result);
+    assert.match(printed, /run the same command again, or keep it without a test by adding --no-test-boot/, reason);
+    assert.doesNotMatch(printed, /--keep-anyway/, `${reason}: keep-anyway is for failed tests`);
+  }
+  const busy = await gate({}, fakeRunner([{ kind: 'busy', exitCode: null, worldEntered: false, logText: '' }]));
+  assert.equal(busy.apply, false);
+  assert.equal(busy.temporary, true, 'another boot of the same pack is temporary too');
+  assert.match(renderTestBoot(busy), /--no-test-boot/);
+});
+
+test('AC-27 (amended 2026-12-06): keep-anyway does not keep an untested request; an explicit skip does', async () => {
+  for (const [reason, runner] of temporaryCases()) {
+    const kept = await gate({ keepAnyway: true }, runner());
+    assert.equal(kept.apply, false, `${reason}: --keep-anyway is for failed tests only`);
+    assert.equal(kept.keptDespiteFailure, undefined);
+    const skipped = await gate({ skip: true }, runner());
+    assert.equal(skipped.outcome, 'skipped', reason);
+    assert.equal(skipped.apply, true);
+    assert.deepEqual(testBootRecordOf(skipped), { outcome: 'skipped' });
+  }
+});
+
+test('AC-28 (amended 2026-12-06): low memory is checked again a few times, saying so, before the request is refused', async () => {
+  const free = [512, 700, 900, 4096].map((mb) => mb * 1024 ** 2);
+  const recovering: TestBootRunner = {
+    ...fakeRunner([{}]),
+    availability: async () =>
+      ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: free.shift() ?? 0, freeDiskBytes: 50 * 1024 ** 3 }) as RunnerAvailability,
+  };
+  const slept: number[] = [];
+  const progress: string[] = [];
+  const deps = (runner: TestBootRunner) => ({
+    runner,
+    launcher: jdks,
+    settings: settings(),
+    instanceFs: fakeFs([]),
+    memoryWait: { checks: 3, intervalMs: 10_000 },
+    sleep: async (ms: number) => void slept.push(ms),
+    onProgress: (m: string) => void progress.push(m),
+  });
+  const input = { gameDir: 'C:/p', changes: [addJar('lithium-fabric-0.15.4+mc1.21.1.jar')], profile: profile(), state };
+
+  const passed = await runTestBootGate(input, deps(recovering));
+  assert.equal(passed.outcome, 'passed', 'memory freed on the third re-check: the boot ran');
+  assert.deepEqual(slept, [10_000, 10_000, 10_000]);
+  assert.match(progress[0]!, /Not enough free memory for a test boot yet \(512 MB free, the pack uses 2048 MB\)\. Checking again in 10 s \(1 of 3\)/);
+
+  slept.length = 0;
+  const stillLow = await runTestBootGate(input, deps(fakeRunner([], { freeMemoryBytes: 600 * 1024 ** 2 })));
+  assert.equal(stillLow.notAvailableReason, 'low-memory');
+  assert.equal(stillLow.apply, false);
+  assert.equal(slept.length, 3, 'bounded: three re-checks, then refused');
+
+  const aborted = new AbortController();
+  aborted.abort();
+  const cancelled = await runTestBootGate(input, {
+    ...deps(fakeRunner([], { freeMemoryBytes: 600 * 1024 ** 2 })),
+    sleep: async () => {
+      throw new Error('aborted');
+    },
+    signal: aborted.signal,
+  });
+  assert.equal(cancelled.outcome, 'cancelled');
+  assert.equal(cancelled.apply, false);
+});
+
+test('FR-17 (amended 2026-12-06): an on-demand test that cannot run right now says so without talking about a change', async () => {
+  const result = await gate({ onDemand: true, changes: [] }, fakeRunner([], { freeMemoryBytes: 512 * 1024 ** 2 }));
+  assert.equal(result.temporary, true);
+  assert.equal(result.onDemand, true);
+  assert.match(result.message, /^Not tested right now: there is not enough free memory/);
+  assert.doesNotMatch(renderTestBoot(result), /--no-test-boot/);
 });
 
 test('AC-15: without consent nothing is downloaded or run', async () => {
@@ -381,4 +486,26 @@ test('missing-dependency lines are parsed with requirer and missing ids', () => 
     "\t - Mod 'Iris' (iris) 1.8.1+mc1.21.1 requires version 0.6.0 or later of mod 'Sodium' (sodium), which is missing!",
   );
   assert.deepEqual(parsed.map((p) => [p.requirerName, p.requirerId, p.missingId]), [['Iris', 'iris', 'sodium']]);
+});
+
+test('FR-12 (amended 2026-12-06): a boot that stops with no crash report and no known cause is not called broken (live finding)', async () => {
+  const silent = '[16:24:05] [Server thread/INFO]: Preparing start region for dimension minecraft:overworld\n[16:24:10] [Render thread/INFO]: Preparing spawn area: 18%\n';
+  const result = await gate({}, fakeRunner([{ kind: 'exited', exitCode: 1, worldEntered: false, logText: silent }]));
+  assert.equal(result.outcome, 'failed');
+  assert.equal(result.apply, false, 'never kept');
+  assert.equal(result.temporary, true, 'offered retry / keep without testing');
+  assert.doesNotMatch(result.message, /would stop your pack from starting/);
+  assert.match(result.message, /without saying why/);
+  assert.equal(testBootRecordOf(result), undefined);
+
+  // keep-anyway still applies a failed test, and says so.
+  const kept = await gate({ keepAnyway: true }, fakeRunner([{ kind: 'exited', exitCode: 1, worldEntered: false, logText: silent }]));
+  assert.equal(kept.apply, true);
+  assert.equal(kept.keptDespiteFailure, true);
+  assert.equal(kept.temporary, undefined);
+
+  // A recognised cause is still a broken pack.
+  const broken = await gate({}, fakeRunner([{ kind: 'exited', exitCode: 1, worldEntered: false, logText: WRONG_VERSION_LOG }]));
+  assert.match(broken.message, /would stop your pack from starting/);
+  assert.equal(broken.temporary, undefined);
 });

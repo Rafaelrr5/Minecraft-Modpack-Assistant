@@ -105,7 +105,11 @@ the pack worse than the crash it came from ([VISION](../../docs/VISION.md): one 
   the result says to run `install`.
 - **FR-12 — Test boot.** Before it is kept, the request goes through the `0029` gate with the same
   choices as `install` (skip the test, keep despite a failed test, time limit). A failed or timed-out
-  test leaves every file as it was.
+  test leaves every file as it was. *(Amended 2026-12-06, with `0029` FR-12/FR-13:)* a fix is kept
+  untested only when the test cannot run on this PC at all (for example test boots are off) or when
+  the user skips it; when the test cannot run *right now* (low memory, low disk, a download problem),
+  the fix is not kept, nothing is written, and the user tries again or keeps it without a test
+  (`--no-test-boot`; on the desktop, "Keep without testing").
 - **FR-13 — History and undo.** A kept fix is one `0028` history entry, labelled in plain words (for
   example "Fix: replace fabric-api with its 1.21.1 build"), with its test result, and `undo` reverses
   it.
@@ -183,6 +187,10 @@ the pack worse than the crash it came from ([VISION](../../docs/VISION.md): one 
 - **AC-16** — A kept fix on a real Fabric pack passes a real test boot. *(live, 2026-12-06: passed in 78 s, then undone byte-for-byte)*
 - **AC-17** — The desktop flow (Fix this → preview → confirm → result) shows the same wording as the
   CLI. *(live in the desktop app, 2026-12-06: preview, confirm and result shown; see evidence)*
+- **AC-18** *(added 2026-12-06)* — Given a fix whose test boot cannot run right now, then nothing is
+  written, no history entry exists and the exit code is 1; keep anyway still writes nothing; with
+  `--no-test-boot` the fix is applied and recorded "not tested (skipped)". Given a test that cannot
+  run on this PC (no Java 21), the fix is applied and recorded "not tested". *(fake, real files)*
 
 ## 9. Out of scope
 

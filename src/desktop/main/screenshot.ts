@@ -64,6 +64,17 @@ export async function captureScreens(win: BrowserWindow, outDir: string): Promis
       ok = false;
       continue;
     }
+    // A screen may still be asking main for its setup (the Assistant asks the installed CLIs
+    // whether you are signed in, spec 0031): give it a moment so the picture shows the result.
+    await win.webContents.executeJavaScript(
+      `(async () => {
+        for (let i = 0; i < 100 && document.body.textContent.includes('Checking the assistant setup'); i++) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        return true;
+      })()`,
+      true,
+    );
     const image = await win.webContents.capturePage();
     const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const file = join(outDir, `${String(index + 1).padStart(2, '0')}-${slug}.png`);

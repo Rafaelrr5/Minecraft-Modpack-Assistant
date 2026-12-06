@@ -39,6 +39,12 @@ export function renderTestBoot(result: TestBootResult): string {
       lines.push('  To keep it anyway (not recommended), re-run with --keep-anyway.');
     }
   }
+  if (result.temporary && !result.onDemand) {
+    lines.push(
+      '  Two ways forward: run the same command again, or keep it without a test by adding --no-test-boot',
+      '  (it is then recorded as not tested).',
+    );
+  }
   if (result.evidenceDir) lines.push(`  log: ${result.evidenceDir}`);
   if (result.command) lines.push(`  command: ${result.command}`);
   return `${lines.join('\n')}\n`;

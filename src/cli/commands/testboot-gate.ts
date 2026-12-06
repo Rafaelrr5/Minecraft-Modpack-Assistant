@@ -31,20 +31,28 @@ export interface TestBootPorts {
   readonly runner: TestBootRunner;
   readonly launcher: Pick<GameLauncher, 'discoverJdks'>;
   readonly settings: TestBootSettingsStore;
+  /** When free memory is short, check again before refusing (spec 0029 FR-12, amended 2026-12-06). */
+  readonly memoryWait?: { readonly checks: number; readonly intervalMs: number };
 }
 
 /** The test-boot choices every gated command accepts (FR-13, FR-17). */
 export interface TestBootFlags {
-  /** `--no-test-boot`: skip the test for this request. */
+  /**
+   * `--no-test-boot`: skip the test for this request. Also the explicit way to keep a request
+   * when the test can't run right now (spec 0029 FR-13, amended 2026-12-06).
+   */
   readonly noTestBoot?: boolean;
-  /** `--keep-anyway`: apply even after a failed or timed-out test. */
+  /** `--keep-anyway`: apply even after a failed or timed-out test (never when the test could not run). */
   readonly keepAnyway?: boolean;
   /** `--test-time-limit <seconds>`: limit for this boot. */
   readonly testTimeLimitSec?: number;
 }
 
 export interface GateStep {
-  /** May the command apply the request? */
+  /**
+   * May the command apply the request? False after a failed test and when the test can't run right
+   * now (`result.temporary`): the command then writes nothing and exits 1.
+   */
   readonly apply: boolean;
   /** What to store with the change (spec 0028 entry), when anything. */
   readonly record?: ChangeTestResult;
@@ -109,6 +117,7 @@ export async function testBootStep(args: {
       settings: args.ports.settings,
       instanceFs: args.instanceFs,
       onProgress: (message) => args.write(`  ${message}\n`),
+      ...(args.ports.memoryWait ? { memoryWait: args.ports.memoryWait } : {}),
       ...(args.signal ? { signal: args.signal } : {}),
     },
   );

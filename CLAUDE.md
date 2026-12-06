@@ -77,8 +77,9 @@ src/                           Application code
     export/ 0015 · release/ 0016 · assistant/ 0017 · install/ 0018 · launch/ 0019 · authoring/ 0020 ·
     history/ 0028 · testboot/ 0029 · fit/ 0027 · crash-fixes/ 0030
   integration/                 Adapters implementing the ports — logging · instance-fs · modrinth ·
-                               nvidia · google · mclogs · packwiz · download · launcher ·
-                               loader-versions · script-validator · packaging · testboot · machine
+                               nvidia · google · claude-code · codex (+ agent-cli: run a signed-in
+                               CLI as a tool-less model, spec 0031) · mclogs · packwiz · download ·
+                               launcher · loader-versions · script-validator · packaging · testboot · machine
   cli/                         Thin CLI adapter (see the command list under `help`, or `docs/`)
   desktop/                     Electron adapter (spec 0022) — second UI over the SAME core (ADR 0008)
     services.ts                Electron-FREE composition root (covered by `npm run check`)
@@ -106,6 +107,7 @@ docs/
     0010-built-in-scope-pack-safety.md
     0011-test-boot-runner-downloads-game-files.md
     0012-gpu-preference-write-outside-instance.md
+    0013-sign-in-cli-as-language-model.md
 
 memory/
   constitution.md              Supreme gate — non-negotiable principles

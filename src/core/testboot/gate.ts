@@ -4,6 +4,9 @@
  * request may be kept (FR-1, FR-13).
  *
  *   skip / not needed / not available  → applied as today, recorded "not tested"     FR-2, FR-12, FR-17
+ *     here (loader, platform, Java…)
+ *   not available right now (memory,    → NOT applied, nothing written: run it again,  FR-12, FR-13
+ *     disk, download, setup) or busy        or keep it untested with an explicit skip   (amended 2026-12-06)
  *   every changed mod untestable        → applied, labelled "could not be tested"     FR-13, FR-15
  *   boot                                → passed / partial: applied                    FR-7, FR-15
  *                                         failed / timed-out: not applied (unless the  FR-9, FR-13, FR-16
@@ -14,6 +17,7 @@
  * only through `InstanceFs` (read-only here). Nothing in this module writes the user's instance.
  */
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import type { LaunchProfile } from '../build/types.ts';
 import type { PreflightReport } from '../conflicts/index.ts';
@@ -83,6 +87,32 @@ export interface TestBootGateDeps {
   readonly logger?: Logger;
   readonly onProgress?: (message: string) => void;
   readonly signal?: AbortSignal;
+  /**
+   * When free memory is short, check again this many times, this far apart, before refusing
+   * (FR-12, amended 2026-12-06). Absent = refuse at once. Never closes anything.
+   */
+  readonly memoryWait?: { readonly checks: number; readonly intervalMs: number };
+  /** Waits between memory checks; injectable so tests do not wait. */
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+/**
+ * Reasons that pass with time or a retry (FR-12, amended 2026-12-06). A test that cannot run *right
+ * now* refuses the request instead of keeping it untested; the user runs it again or skips the test
+ * explicitly. Every other reason is permanent for this pack, machine or choice (Fabric-only loader,
+ * platform, helper build, Java not installed, no consent): waiting would not change it, so the
+ * request is applied and recorded "not tested", as before.
+ */
+export const TEMPORARY_NOT_AVAILABLE_REASONS: readonly NotAvailableReason[] = [
+  'low-memory',
+  'low-disk',
+  'download-failed',
+  'verification-failed',
+  'setup-failed',
+];
+
+export function isTemporaryReason(reason: NotAvailableReason): boolean {
+  return TEMPORARY_NOT_AVAILABLE_REASONS.includes(reason);
 }
 
 /** "45 s" under two minutes, "5 min" above: a sub-minute limit never reads "0 min". */
@@ -101,7 +131,7 @@ const NOT_AVAILABLE_TEXT: Readonly<Record<NotAvailableReason, string>> = {
   platform: 'test boot is not available on this operating system yet',
   'no-helper-build': "the test helper has no build for this Minecraft version yet",
   'no-java': 'the Java version this pack needs was not found',
-  'low-memory': 'there is not enough free memory for this pack right now',
+  'low-memory': 'there is not enough free memory for this pack',
   'low-disk': 'there is not enough free disk space for a test boot',
   'verification-failed': 'a downloaded file did not match its expected checksum, so it was deleted',
   'no-consent': 'test boots are off until you turn them on (`mpa testboot --consent`)',
@@ -109,15 +139,38 @@ const NOT_AVAILABLE_TEXT: Readonly<Record<NotAvailableReason, string>> = {
   'setup-failed': 'the test copy of your pack could not be set up',
 };
 
+/** What the user can do about a temporary reason (FR-12, amended 2026-12-06). */
+const TRY_AGAIN_TEXT: Readonly<Partial<Record<NotAvailableReason, string>>> = {
+  'low-memory': 'Close some programs you are not using (a browser with many tabs, another game), then try again.',
+  'low-disk': 'Free some disk space, then try again.',
+  'download-failed': 'Check your internet connection, then try again.',
+  'verification-failed': 'Try again: the file is downloaded fresh.',
+  'setup-failed': 'Try again in a moment.',
+};
+
 function base(outcome: TestBootResult['outcome'], apply: boolean, message: string): TestBootResult {
   return { outcome, apply, message, excluded: [], notChecked: [], conflicts: [] };
 }
 
-function notAvailable(reason: NotAvailableReason, detail?: string): TestBootResult {
+function notAvailable(reason: NotAvailableReason, detail?: string, onDemand = false): TestBootResult {
   const text = NOT_AVAILABLE_TEXT[reason];
+  if (!isTemporaryReason(reason)) {
+    return { ...base('not-available', true, `Not tested: ${text}.${detail ? ` (${detail})` : ''}`), notAvailableReason: reason };
+  }
+  const why = `${text}${detail ? ` (${detail})` : ''}.`;
+  // Temporary: never keep the request untested because of the moment (FR-12/FR-13, amended 2026-12-06).
+  const what = TRY_AGAIN_TEXT[reason] ?? 'Try again.';
   return {
-    ...base('not-available', true, `Not tested: ${text}.${detail ? ` (${detail})` : ''}`),
+    ...base(
+      'not-available',
+      false,
+      onDemand
+        ? `Not tested right now: ${why} ${what}`
+        : `Not kept yet, because the test boot can't run right now: ${why} Nothing was changed. ${what}`,
+    ),
     notAvailableReason: reason,
+    temporary: true,
+    ...(onDemand ? { onDemand: true } : {}),
   };
 }
 
@@ -167,36 +220,50 @@ export function testBootRecordOf(result: TestBootResult): TestBootRecord | undef
 export async function runTestBootGate(input: TestBootGateInput, deps: TestBootGateDeps): Promise<TestBootResult> {
   const log = deps.logger?.child({ module: 'testboot' });
   const { profile } = input;
+  const onDemand = input.onDemand === true && input.changes.length === 0;
+  const unavailable = (reason: NotAvailableReason, detail?: string): TestBootResult => notAvailable(reason, detail, onDemand);
 
   if (input.skip) return base('skipped', true, 'Not tested (skipped).');
   if (!input.onDemand && !needsTestBoot(input.changes)) {
     return base('not-needed', true, 'No test needed: this change does not alter what the game loads.');
   }
-  if (!PROVEN_LOADERS.includes(profile.loader.family)) return notAvailable('loader');
+  if (!PROVEN_LOADERS.includes(profile.loader.family)) return unavailable('loader');
 
   const settings = await deps.settings.read();
-  if (!settings.consent) return notAvailable('no-consent');
+  if (!settings.consent) return unavailable('no-consent');
 
   const game = {
     minecraftVersion: profile.minecraftVersion,
     loader: { family: profile.loader.family, version: profile.loader.version },
   };
-  const availability = await deps.runner.availability(game);
-  if (!availability.ok) return notAvailable(availability.reason, availability.detail);
+  let availability = await deps.runner.availability(game);
+  if (!availability.ok) return unavailable(availability.reason, availability.detail);
 
   const xmxBytes = profile.memory.xmxMb * 1024 * 1024;
-  if (availability.freeMemoryBytes < xmxBytes) {
-    return notAvailable(
-      'low-memory',
-      `${Math.round(availability.freeMemoryBytes / 1024 ** 2)} MB free, the pack uses ${profile.memory.xmxMb} MB`,
+  const freeMb = (bytes: number): string => `${Math.round(bytes / 1024 ** 2)} MB free, the pack uses ${profile.memory.xmxMb} MB`;
+  // Memory often frees up within seconds: check again a few times, saying so, before refusing.
+  const wait = deps.memoryWait;
+  for (let check = 1; wait && check <= wait.checks && availability.freeMemoryBytes < xmxBytes; check++) {
+    deps.onProgress?.(
+      `Not enough free memory for a test boot yet (${freeMb(availability.freeMemoryBytes)}). ` +
+        `Checking again in ${limitText(wait.intervalMs / 1000)} (${check} of ${wait.checks}); closing programs you are not using helps…`,
     );
+    try {
+      await (deps.sleep ?? ((ms, signal) => delay(ms, undefined, signal ? { signal } : {})))(wait.intervalMs, deps.signal);
+    } catch {
+      return base('cancelled', false, 'Test cancelled; nothing was changed.');
+    }
+    if (deps.signal?.aborted) return base('cancelled', false, 'Test cancelled; nothing was changed.');
+    availability = await deps.runner.availability(game);
+    if (!availability.ok) return unavailable(availability.reason, availability.detail);
   }
+  if (availability.freeMemoryBytes < xmxBytes) return unavailable('low-memory', freeMb(availability.freeMemoryBytes));
   if (availability.freeDiskBytes < availability.downloadBytes + DISK_HEADROOM_BYTES) {
-    return notAvailable('low-disk', `${(availability.freeDiskBytes / 1024 ** 3).toFixed(1)} GB free`);
+    return unavailable('low-disk', `${(availability.freeDiskBytes / 1024 ** 3).toFixed(1)} GB free`);
   }
 
   const jdk = selectJdk(await deps.launcher.discoverJdks(), profile.java.majorVersion);
-  if (!jdk) return notAvailable('no-java', `needs Java ${profile.java.majorVersion}`);
+  if (!jdk) return unavailable('no-java', `needs Java ${profile.java.majorVersion}`);
 
   // What the game folder will hold after the request (FR-3), and what must be left out (FR-15).
   const current = (await deps.instanceFs.listFiles?.(input.gameDir, 'mods')) ?? [];
@@ -220,7 +287,7 @@ export async function runTestBootGate(input: TestBootGateInput, deps: TestBootGa
   }
 
   const prepared = await deps.runner.prepare(game, deps.onProgress, jdk.javaPath);
-  if (!prepared.ok) return notAvailable(prepared.reason, prepared.detail);
+  if (!prepared.ok) return unavailable(prepared.reason, prepared.detail);
 
   const timeLimitSec = input.timeLimitSec ?? settings.timeLimitSec ?? defaultTimeLimitSec(jars.length);
   const instanceKey = instanceKeyFor(input.gameDir);
@@ -343,13 +410,18 @@ function interpret(
   );
 
   if (run.kind === 'busy') {
-    return { ...base('busy', false, 'Another test boot of this pack is running; nothing was changed. Try again when it finishes.'), ...expert };
+    return {
+      ...base('busy', false, 'Another test boot of this pack is running; nothing was changed. Try again when it finishes.'),
+      ...expert,
+      temporary: true,
+    };
   }
   if (run.kind === 'cancelled') {
     return { ...base('cancelled', false, 'Test cancelled; nothing was changed.'), ...expert };
   }
   if (run.kind === 'setup-failed') {
-    return { ...notAvailable('setup-failed', run.detail), ...expert };
+    const onDemand = input.onDemand === true && input.changes.length === 0;
+    return { ...notAvailable('setup-failed', run.detail, onDemand), ...expert };
   }
 
   if (run.kind === 'exited' && run.exitCode === 0 && run.worldEntered) {
@@ -402,6 +474,34 @@ function interpret(
       ...(diagnosis ? { diagnosis } : {}),
       conflicts,
       ...(keep ? { keptDespiteFailure: true } : {}),
+    };
+  }
+
+  // The game ended with an error but left no crash report and nothing the diagnosis recognises.
+  // Live (2026-12-06), on a laptop with ~1.5 GB free, a pack that had passed before stopped this way
+  // while generating the spawn area. That does not show the change breaks the pack, so it is not
+  // called broken: the change is not kept, and the user gets the same retry / keep-without-testing
+  // choices as a test that could not run right now (FR-12/FR-13, amended 2026-12-06).
+  const unexplained =
+    run.kind === 'exited' && run.exitCode !== 0 && !run.crashReportText && !(diagnosis && diagnosis.findings.length > 0);
+  if (unexplained) {
+    const code = run.exitCode !== null ? ` (exit code ${run.exitCode})` : '';
+    const why =
+      `the game stopped during the test${code} without saying why: no crash report and no error in its log. ` +
+      'It may have run short of memory while the test was running; this does not show that the pack is broken.';
+    return {
+      ...base(
+        'failed',
+        keep,
+        onDemand
+          ? `Not sure: ${why} Close some programs and test again.`
+          : `Not kept yet: ${why}${kept}${keep ? '' : ' Close some programs you are not using, then try again.'}`,
+      ),
+      ...(onDemand ? { onDemand: true } : {}),
+      ...expert,
+      ...(diagnosis ? { diagnosis } : {}),
+      conflicts,
+      ...(keep ? { keptDespiteFailure: true } : { temporary: true }),
     };
   }
 

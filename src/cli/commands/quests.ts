@@ -27,11 +27,11 @@ import {
   renderQuestReport,
 } from '../../core/index.ts';
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
-import { createNvidiaChatModel } from '../../integration/nvidia/index.ts';
-import { createGoogleChatModel } from '../../integration/google/index.ts';
 import {
+  type ChatModelDeps,
+  describeEgress,
   describeNoProvider,
-  type LlmProvider,
+  factoryFor,
   providerLabel,
   resolveLlmProvider,
 } from './chat-model-select.ts';
@@ -70,31 +70,27 @@ export interface AuthoringChatChoice {
 }
 
 /**
- * Decide whether a `ChatModel` is available for the `--describe` path (spec 0020). Pure and
- * injectable (env + factories) so the missing-key path is testable without network. Honors the
- * `MPA_LLM_PROVIDER` switch (spec 0021). The NL path needs a model; a missing key/wrong provider/
- * construction error degrades to a clear message pointing at `--def` (the structured path never
- * needs a model) — shared by `quests` and `kubejs`.
+ * Decide whether a `ChatModel` is available for the `--describe` path (spec 0020). Injectable (env +
+ * factories + sign-in check) so the missing-key / signed-out paths are testable without network or
+ * processes. Honors the `MPA_LLM_PROVIDER` switch (specs 0021, 0031). The NL path needs a model; a
+ * missing key or sign-in / wrong provider / construction error degrades to a clear message pointing
+ * at `--def` (the structured path never needs a model) — shared by `quests` and `kubejs`. The
+ * success note names who receives the description and by which route (spec 0031).
  */
-export function selectAuthoringChatModel(
+export async function selectAuthoringChatModel(
   env: Record<string, string | undefined> = process.env,
-  createNvidia: () => ChatModel = createNvidiaChatModel,
-  createGoogle: () => ChatModel = createGoogleChatModel,
-): AuthoringChatChoice {
-  const resolution = resolveLlmProvider(env);
+  deps: ChatModelDeps = {},
+): Promise<AuthoringChatChoice> {
+  const resolution = await resolveLlmProvider(env, deps.checkSignIn);
   if (!resolution.provider) {
     return {
       note: `Describing content needs a language model. ${describeNoProvider(resolution)} Pass a structured definition with --def instead.`,
     };
   }
-  const factories: Record<LlmProvider, () => ChatModel> = {
-    nvidia: createNvidia,
-    google: createGoogle,
-  };
   try {
     return {
-      chatModel: factories[resolution.provider](),
-      note: `Drafting from your description with the ${providerLabel(resolution.provider)} model…`,
+      chatModel: factoryFor(resolution.provider, deps)(),
+      note: `Drafting from your description with the ${providerLabel(resolution.provider)} model… ${describeEgress(resolution.provider)}`,
     };
   } catch (error) {
     return {
@@ -270,11 +266,9 @@ export async function runQuestsCli(options: QuestsOptions): Promise<number> {
   const write = (text: string): boolean => process.stdout.write(text);
 
   if (options.describe !== undefined) {
-    const choice = selectAuthoringChatModel();
-    if (!choice.chatModel) {
-      process.stderr.write(`${choice.note}\n`);
-      return 2;
-    }
+    const choice = await selectAuthoringChatModel();
+    process.stderr.write(`${choice.note}\n`);
+    if (!choice.chatModel) return 2;
     return runQuestsAuthoring(
       options.describe,
       common,

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { parse } from 'smol-toml';
@@ -175,14 +177,14 @@ test('a clean pack is never marked unsupported', async () => {
 
 // ---- spec 0029: the build request is test-booted (description + jars) before anything is written.
 
-function gatePorts(run: Record<string, unknown>): BuildPorts {
+function gatePorts(run: Record<string, unknown>, freeMemoryBytes = 64 * 1024 ** 3): BuildPorts {
   const base = ports();
   return {
     ...base,
     transport: { fetchBytes: async () => ({ ok: false, status: 404, bytes: new Uint8Array() }) },
     testBoot: {
       runner: {
-        availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: 64 * 1024 ** 3, freeDiskBytes: 500 * 1024 ** 3 }),
+        availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes, freeDiskBytes: 500 * 1024 ** 3 }),
         prepare: async () => ({ ok: true }),
         run: async () => ({ kind: 'exited', exitCode: 0, worldEntered: true, logText: '', durationMs: 50_000, ...run }) as never,
         clearCache: async () => ({ freedBytes: 0 }),
@@ -207,7 +209,8 @@ const fabricOptions = (instancePath: string): BuildOptions => ({
 test('spec 0029 FR-1/AC-2 (build): a failed test boot writes neither the description nor anything else', async () => {
   const dir = await tempInstance();
   let out = '';
-  const code = await runBuild(fabricOptions(dir), fabricProvider(), gatePorts({ kind: 'exited', exitCode: 1, worldEntered: false }), (t) => {
+  const logText = readFileSync(fileURLToPath(new URL('../../core/crash-diagnosis/__fixtures__/wrong-game-version.log', import.meta.url)), 'utf8');
+  const code = await runBuild(fabricOptions(dir), fabricProvider(), gatePorts({ kind: 'exited', exitCode: 1, worldEntered: false, logText }), (t) => {
     out += t;
   });
   assert.equal(code, 1);
@@ -227,6 +230,30 @@ test('spec 0029 FR-14 (build): a passed boot writes the description and records 
   const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
   assert.equal(entry.label, 'build');
   assert.deepEqual(entry.testBoot, { outcome: 'passed', durationMs: 50_000 });
+});
+
+test('spec 0029 AC-26 (build, amended 2026-12-06): low memory right now builds nothing and exits 1; --no-test-boot builds it, recorded "skipped"', async () => {
+  const dir = await tempInstance();
+  let out = '';
+  let detail: BuildRunDetail | undefined;
+  const lowMemory = gatePorts({}, 600 * 1024 ** 2);
+  const code = await runBuild(fabricOptions(dir), fabricProvider(), lowMemory, (t) => (out += t), (d) => (detail = d));
+  assert.equal(code, 1);
+  assert.deepEqual(await readdir(dir), [], 'the instance folder is still empty');
+  assert.match(out, /can't run right now: there is not enough free memory/);
+  assert.match(out, /--no-test-boot/);
+  assert.equal(detail?.testBoot?.temporary, true);
+  assert.equal(detail?.applied, false);
+
+  const kept = await runBuild({ ...fabricOptions(dir), testBoot: { keepAnyway: true } }, fabricProvider(), lowMemory, () => {});
+  assert.equal(kept, 1, '--keep-anyway is for failed tests, not for tests that could not run');
+  assert.deepEqual(await readdir(dir), []);
+
+  const skipped = await runBuild({ ...fabricOptions(dir), testBoot: { noTestBoot: true } }, fabricProvider(), lowMemory, () => {});
+  assert.equal(skipped, 0);
+  const [id] = await readdir(path.join(dir, '.mpa-backups'));
+  const entry = JSON.parse(await readFile(path.join(dir, '.mpa-backups', id!, '.mpa-change.json'), 'utf8'));
+  assert.deepEqual(entry.testBoot, { outcome: 'skipped' });
 });
 
 test('spec 0029 FR-12 (build): a NeoForge pack is "not tested: Fabric only" and still built', async () => {

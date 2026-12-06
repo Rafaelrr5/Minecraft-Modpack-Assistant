@@ -75,6 +75,17 @@ the test area from the pack description only (misses user files and leftover jar
 - **A runner that is ready but cannot set up a boot** (test area, process start) reports
   `setup-failed`, not a download problem.
 - **Paths are resolved** before the gate, so one pack has one lock key however its path is typed.
+- *(Amended 2026-12-06, spec FR-12/FR-13.)* **Temporary reasons refuse.** `gate.ts` lists
+  `TEMPORARY_NOT_AVAILABLE_REASONS` (`low-memory`, `low-disk`, `download-failed`,
+  `verification-failed`, `setup-failed`); for those the result is `not-available` with
+  `apply: false` and `temporary: true`, so `testBootRecordOf` returns nothing and every caller's
+  existing `if (!gate.apply) return 1` writes nothing. `busy` gets `temporary: true` too.
+  `keepAnyway` is only read by `interpret` for `failed`/`timed-out`, so it never reaches these.
+  `render.ts` prints the retry / `--no-test-boot` line; the desktop `TestBootOutcome` shows "Try
+  again" / "Keep without testing" from the `temporary` flag. No new outcome, no new history field.
+- *(Amended 2026-12-06.)* **Low-memory re-check** lives in the gate behind
+  `TestBootGateDeps.memoryWait` + an injectable `sleep`; only the real ports
+  (`testboot-ports.ts`) turn it on (3 checks × 10 s), so tests and embedders never wait.
 
 ## 4. Data contracts
 
@@ -94,7 +105,8 @@ jars, shared game files, per-instance `areas/<key>/<bootId>/{boot.log, command.t
 
 ## 5. Test strategy
 
-- Core: `core/testboot/testboot.test.ts` — fake runner, one test per AC that does not need a game.
+- Core: `core/testboot/testboot.test.ts` — fake runner, one test per AC that does not need a game
+  (AC-26..AC-28 added 2026-12-06; red on the pre-amendment code).
 - `0010`: the spike's real log as fixture (`wrong-game-version.log`); red on the old code
   (classified `missing-dependency`).
 - History: `integration/instance-fs/history.test.ts` — result stored, old entries undo.

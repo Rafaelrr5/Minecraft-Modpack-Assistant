@@ -7,7 +7,10 @@
  *    `--keep-anyway` (plus `--test-time-limit` for experts), shown next to the write button.
  *  - {@link TestBootOutcome}: the result of the test that ran before the write, with the same
  *    sentence the CLI prints (`result.message`), the mods left out, what was not checked, and the
- *    diagnosis when the test failed.
+ *    diagnosis when the test failed. When the test could not run *right now* (`result.temporary`,
+ *    spec 0029 FR-13 amended 2026-12-06), it offers the two ways forward the CLI names: try again,
+ *    or keep the change without a test (the screen re-runs the same request with the skip choice,
+ *    after the usual confirmation).
  */
 import type { TestBootFlags, TestBootResult } from '../../shared/ipc-contract.ts';
 import { Outcome, type OutcomeTone } from './Outcome.tsx';
@@ -100,10 +103,15 @@ const TONE: Readonly<Record<TestBootResult['outcome'], OutcomeTone>> = {
 export interface TestBootOutcomeProps {
   readonly result: TestBootResult;
   readonly expert: boolean;
+  /** Run the same request again (shown when the test could not run right now). */
+  readonly onTryAgain?: () => void;
+  /** Keep the request without a test: re-run it with the skip choice, after the usual confirmation. */
+  readonly onKeepWithoutTest?: () => void;
+  readonly busy?: boolean;
 }
 
 /** The test-boot result, in the CLI's words. Renders nothing when no test was needed. */
-export function TestBootOutcome({ result, expert }: TestBootOutcomeProps): JSX.Element | null {
+export function TestBootOutcome({ result, expert, onTryAgain, onKeepWithoutTest, busy = false }: TestBootOutcomeProps): JSX.Element | null {
   if (result.outcome === 'not-needed') return null;
   const failedTest = result.outcome === 'failed' || result.outcome === 'timed-out';
   const tone: OutcomeTone = result.keptDespiteFailure ? 'warn' : TONE[result.outcome];
@@ -170,6 +178,28 @@ export function TestBootOutcome({ result, expert }: TestBootOutcomeProps): JSX.E
           Nothing was changed. To keep it anyway (not recommended), tick “Keep the change even if the
           test fails” and confirm again.
         </p>
+      )}
+      {result.temporary === true && !result.onDemand && (
+        <>
+          <p className="muted">
+            You can try again, or keep the change without a test (it is then recorded as not
+            tested).
+          </p>
+          {(onTryAgain !== undefined || onKeepWithoutTest !== undefined) && (
+            <div className="actions">
+              {onTryAgain !== undefined && (
+                <button className="btn" disabled={busy} onClick={onTryAgain}>
+                  Try again
+                </button>
+              )}
+              {onKeepWithoutTest !== undefined && (
+                <button className="btn ghost" disabled={busy} onClick={onKeepWithoutTest}>
+                  Keep without testing…
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
       {expert && (result.evidenceDir !== undefined || result.command !== undefined || result.durationMs !== undefined) && (
         <div className="muted small-note">

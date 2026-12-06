@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { parse } from 'smol-toml';
 
-import { runBuild, type BuildOptions, type BuildPorts } from './build.ts';
+import { runBuild, type BuildOptions, type BuildPorts, type BuildRunDetail } from './build.ts';
 import { FakeProvider } from '../../core/orchestration/__fixtures__/fake-provider.ts';
 import { EXIT_BLOCKED, UNSUPPORTED_MARKER_FILE } from '../../core/index.ts';
 import { PackwizFormat } from '../../integration/packwiz/index.ts';
@@ -237,4 +237,14 @@ test('spec 0029 FR-12 (build): a NeoForge pack is "not tested: Fabric only" and 
   });
   assert.equal(code, 0);
   assert.match(out, /Not tested: test boot is proven for Fabric only/);
+});
+
+test('a preview says whether it replaces files, so the desktop asks for the overwrite tick only then (live finding)', async () => {
+  const dir = await tempInstance();
+  const details: BuildRunDetail[] = [];
+  await runBuild(baseOptions(dir), provider(), ports(), () => {}, (d) => details.push(d));
+  assert.equal(details.at(-1)?.destructive, false, 'a fresh folder: nothing is replaced');
+  await runBuild({ ...baseOptions(dir), apply: true }, provider(), ports(), () => {});
+  await runBuild(baseOptions(dir), provider(), ports(), () => {}, (d) => details.push(d));
+  assert.equal(details.at(-1)?.destructive, true, 'building again replaces the pack files');
 });

@@ -42,9 +42,11 @@
 - [x] **T-0027-11 — Live checks.** Read-only `mpa fit` on the development laptop; tune
   preview/apply/undo on a throwaway instance; registry round-trip on a throwaway key, then deleted.
   **Done when:** recorded in `evidencias/`.
-- [ ] **T-0027-12 — Real-session confirmation.** Apply `--gpu` for the real launcher Java, play once,
-  run `mpa fit --after-session`. **Done when:** a real log shows the dedicated card. *Deferred: needs
-  the owner's real Java/launcher and a game session.*
+- [x] **T-0027-12 — Real-session confirmation.** Apply `--gpu` for the real launcher Java, play once,
+  run `mpa fit --after-session`. **Done when:** a real log shows the dedicated card.
+  - Done 2026-12-06 (read-only): the owner's Prism Java already had the preference (set by hand
+    before this feature), so nothing was written; its real session log shows the RTX and the check
+    reports it — `evidencias/real-session-2026-12-06.md`.
 - [x] **T-0027-13 — Docs sync.** Spec amendments + status, specs index, README, roadmap phase 4/6,
   implementation log, CLAUDE map. **Done when:** links resolve.
 
@@ -53,4 +55,4 @@
 - [x] All acceptance criteria demonstrated by tests; AC-2 as amended (next game log).
 - [x] Constitution gates pass (P5 closed).
 - [x] `npm run check` + desktop typecheck/build green.
-- [ ] Spec marked `done` — after T-0027-12.
+- [x] Spec marked `done` — after T-0027-12.

@@ -82,6 +82,8 @@ export interface BuildRunDetail {
   readonly testBoot?: TestBootResult;
   /** True once the build was written. */
   readonly applied?: boolean;
+  /** Whether the plan replaces existing files, so a GUI asks for the overwrite tick only then (FR-6). */
+  readonly destructive?: boolean;
 }
 
 /** Resolve → predict → assemble → plan → (optionally) apply. Returns a process exit code. */
@@ -164,7 +166,10 @@ export async function runBuild(
   const plan = planInstall(artifacts, options.instancePath, ports.instanceFs, existing);
   write(renderBuildPlan(plan, { applying: options.apply === true }));
 
-  if (!options.apply) return 0; // dry-run by default (AC-3)
+  if (!options.apply) {
+    onDetail?.({ destructive: plan.destructive });
+    return 0; // dry-run by default (AC-3)
+  }
 
   if (plan.destructive && options.force !== true) {
     write(
@@ -194,7 +199,7 @@ export async function runBuild(
       write,
     });
     if (!gate.apply) {
-      onDetail?.({ testBoot: gate.result, applied: false });
+      onDetail?.({ testBoot: gate.result, applied: false, destructive: plan.destructive });
       return 1; // the test failed: nothing was written (spec 0029 FR-1)
     }
   }
@@ -204,7 +209,7 @@ export async function runBuild(
     ...(gate?.record ? { testBoot: gate.record } : {}),
   });
   write(renderBuildResult(applyResult));
-  onDetail?.({ applied: applyResult.applied, ...(gate ? { testBoot: gate.result } : {}) });
+  onDetail?.({ applied: applyResult.applied, destructive: plan.destructive, ...(gate ? { testBoot: gate.result } : {}) });
   return applyResult.applied ? 0 : 1;
 }
 

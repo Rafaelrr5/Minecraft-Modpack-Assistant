@@ -86,7 +86,10 @@ export function renderTuningPlan(plan: TuningPlan, options: { readonly applying:
 
 export function renderAfterSession(report: AfterSessionReport): string {
   const lines = [report.message];
-  if (report.rendererUse) lines.push(`  Graphics card used: ${report.rendererUse.renderer} (${report.rendererUse.kind})`);
+  // The comparison rows carry the card when there are any; say it once (live finding: it printed twice).
+  if (report.rendererUse && !report.rows.some((r) => r.what.startsWith('Graphics card'))) {
+    lines.push(`  Graphics card used: ${report.rendererUse.renderer} (${report.rendererUse.kind})`);
+  }
   if (report.rows.length > 0) {
     lines.push('');
     for (const r of report.rows) {

@@ -196,7 +196,8 @@ export function BuildScreen({ expert }: BuildScreenProps): JSX.Element {
         <ConfirmWrite
           title="Write the pack into your instance?"
           summary={`Files will be written under ${workflow.instancePath}. A backup is taken before any existing file is replaced.`}
-          destructive
+          // The overwrite tick only when the preview replaces files (unknown counts as replacing).
+          destructive={result?.data?.destructive !== false}
           force={force}
           onForceChange={setForce}
           onConfirm={() => void run(true)}

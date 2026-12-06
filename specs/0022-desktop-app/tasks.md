@@ -285,9 +285,14 @@
 
 ## What remains before spec 0022 is `done`
 
-- **AC-1** — the e2e harness drives every step only through dry-runs; a GUI run that confirms the
-  writes and ends with a runnable instance (discovery → orchestration → build → install → launch)
-  has not been recorded.
+- **AC-1** — run in the real app on 2026-12-06 (scripted through the window, throwaway folder):
+  Discover (brief confirmed) → Resolve (12 mods with the brief's suggestions) → Build preview →
+  Confirm → Install check → Confirm → Launch preview. Nothing was written before each Confirm; the
+  folder then held the pack description, the launch profile and 12 verified jars. Found and fixed:
+  the Build confirmation always demanded the overwrite tick, even for a fresh folder. Open: the
+  runnable proof (a test boot of that folder) was refused for low free memory on the laptop at the
+  time; and the Launch step's own command is only `java -Xmx…` (by design play goes through the
+  launcher handoff, ADR 0009 / spec 0025), so "runnable" is shown by a test boot, not by Launch.
 - **AC-5** — the no-key screen, disclosure and Start were seen in the running app (2026-12-06
   e2e + screenshots); a session with a real model key has not been run.
 - **T-0022-10 runtime** — smoke and e2e passed 2026-12-06; one live model session with a real key

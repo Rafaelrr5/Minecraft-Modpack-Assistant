@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Spec ID** | `0027` |
-| **Status** | `in-progress` (code, tests and the live CLI checks are done; two live checks wait for a time the GUI and the game may run — see §11) |
+| **Status** | `done` (Windows; GPU routing on Linux/macOS reports "not supported" — see §10 and §11) |
 | **Roadmap phase** | Phase 4 — Build, Launch & Crash Diagnosis (sizing at handoff) + Phase 6 — Updates & Maintenance (tuning an existing instance) |
 | **Author / date** | Project owner + Claude · 2026-12-04 |
 | **Related specs** | Extends `0002` (requirements are predicted from the pack alone; this adds the user's machine). Feeds `0008`/`0025` (the `-Xmx` written into the launch profile and into Prism's `instance.cfg`). Reuses `0010` (log reading) and `0003` (guarded `InstanceFs`, dry-run, backup). |
@@ -177,9 +177,11 @@ apps for them, in-game FPS capture, server-side hosting sizes (already `0002` FR
 | AC-5 | command and desktop-service tests (Prism running, and "could not check", both refuse with nothing written) |
 | AC-6 | core and command tests (Iris in the pack, no `shaders` flag → GPU note) and the live run |
 
-Not yet done (why the status is `in-progress`): confirming the graphics-card fix on a **real** game
-session (the live check used a written log line), and a screenshot/smoke run of the desktop Machine
-fit screen — both need the game or the GUI to run, which was not allowed during this change.
+Closed 2026-12-06: the effect on a **real** game session (the owner's Prism instance: the Java with
+the dedicated-card preference, and a session log whose renderer is the RTX —
+[`evidencias/real-session-2026-12-06.md`](./evidencias/real-session-2026-12-06.md); that preference was
+set by hand before this feature, the assistant's own write path is the throwaway-key round-trip), and
+the desktop Machine fit screen (smoke, e2e and a live check after the merge with `0030`/`0022`).
 
 ## Constitution Gate
 

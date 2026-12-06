@@ -192,7 +192,9 @@ Phase 0 — toolchain, core domain model, Modrinth provider,
   Windows per-program graphics preference is the one write outside a game instance: own port, the
   previous value recorded before the write, read back after it, exact undo with `mpa tune --undo-gpu`,
   keys restricted to `HKCU\Software\`.
-- **Spec [`0027`](../specs/0027-machine-fit-tuning/spec.md) (in-progress):** core `src/core/fit/`
+- **Spec [`0027`](../specs/0027-machine-fit-tuning/spec.md) (done — closed after a read-only check of
+  a real Prism session: the RTX in the log, the preference already set; see
+  [`evidencias/real-session-2026-12-06.md`](../specs/0027-machine-fit-tuning/evidencias/real-session-2026-12-06.md)):** core `src/core/fit/`
   (budget = total − 4096 MB OS − 1024 MB Java overhead; verdict `fits` / `fits-if-apps-closed` /
   `does-not-fit` / `unknown`; heavy features and tuning profiles as data; GPU rules; session-log
   check), ports `src/core/ports/machine.ts`, adapters `src/integration/machine/` (node:os + one hidden

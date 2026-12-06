@@ -12,6 +12,7 @@ import {
   OS_RESERVE_MB,
   TUNING_PROFILES,
   afterSession,
+  renderAfterSession,
   capXmxToBudget,
   classifyGpu,
   computeFit,
@@ -207,6 +208,9 @@ test('FR-7: the after-session check compares with the baseline and knows when th
   assert.equal(next.rows.find((r) => r.what.startsWith('World fell behind'))?.trend, 'better');
   assert.equal(next.rendererUse?.kind, 'dedicated');
   assert.equal(afterSession({ logText: null, gpus: 'unknown' }).status, 'no-log');
+  // Live finding (a real Prism session): the card was printed twice, once alone and once as a row.
+  const text = renderAfterSession(afterSession({ logText: NEOFORGE_LOG, gpus: [IRIS, RTX] }));
+  assert.equal(text.split('Graphics card used').length - 1, 1, text);
 });
 
 // --- FR-5 / AC-3: tuning plan -----------------------------------------------------------------

@@ -23,7 +23,9 @@ import { createDesktopServices } from './services.ts';
 import { FakeProvider } from '../core/orchestration/__fixtures__/fake-provider.ts';
 import { fakeLoaderVersions } from '../core/orchestration/__fixtures__/fake-loader-versions.ts';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import {
@@ -34,10 +36,12 @@ import {
   renderLaunchProfileJson,
 } from '../core/index.ts';
 import { GuardedInstanceFs } from '../integration/instance-fs/index.ts';
+import type { MachinePorts } from '../integration/machine/index.ts';
 import { PackwizFormat } from '../integration/packwiz/index.ts';
 import { runInstall } from '../cli/commands/install.ts';
 import { consentText } from '../cli/commands/testboot.ts';
 import type { TestBootPorts } from '../cli/commands/testboot-gate.ts';
+import { fakeTransport, jarBytes, standardCatalog } from '../core/crash-fixes/__fixtures__/fake-catalog.ts';
 
 test('desktop automatic loader selection uses the injected metadata port', async () => {
   const loaderVersions = fakeLoaderVersions({ versions: { 'fabric@1.21.1': '0.16.10' } });
@@ -134,6 +138,7 @@ test('createDesktopServices exposes every capability as a function', () => {
     'install',
     'launch',
     'diagnose',
+    'diagnoseFix',
     'updates',
     'migrate',
     'export',
@@ -145,6 +150,10 @@ test('createDesktopServices exposes every capability as a function', () => {
     'history',
     'undo',
     'testboot',
+    'fit',
+    'fitAfterSession',
+    'tune',
+    'tuneUndoGpu',
   ] as const) {
     assert.equal(typeof services[name], 'function', `missing service method: ${name}`);
   }
@@ -589,4 +598,150 @@ test('spec 0029 FR-11/FR-17: clear downloads, and test a pack on demand without 
   assert.equal(tested.exitCode, 0);
   assert.equal(tested.data?.result?.outcome, 'passed');
   assert.deepEqual(await tbHashes(dir), before, 'an on-demand test writes nothing to the pack');
+});
+
+// ---- spec 0030: crash fixes through the desktop service (same runner as `mpa diagnose --fix`).
+
+test('spec 0030 AC-15/FR-17: list, preview and apply a crash fix through the service, structured', async () => {
+  const log = readFileSync(fileURLToPath(new URL('../core/crash-diagnosis/__fixtures__/wrong-game-version.log', import.meta.url)), 'utf8');
+  const catalog = standardCatalog();
+  const dir = await mkdtemp(path.join(tmpdir(), 'mpa-desktop-fix-'));
+  const state: PackState = {
+    name: 'Fix Test',
+    packVersion: '0.1.0',
+    minecraft: parseMinecraftVersion('1.21.1'),
+    loader: { family: 'fabric', version: '0.16.5' },
+    mods: [catalog.pinned('fabric-api', 'fapi-old')],
+  };
+  await new PackwizFormat().writePack(state, dir);
+  await writeFile(
+    path.join(dir, 'mpa-launch.json'),
+    renderLaunchProfileJson({
+      name: 'Fix Test',
+      minecraftVersion: '1.21.1',
+      loader: state.loader,
+      java: { majorVersion: 21, rationale: 'x' },
+      memory: { xmxMb: 4096, jvmArgs: ['-Xmx4096m'], rationale: 'x' },
+      source: 'packwiz',
+      generatedBy: 'test',
+    }),
+  );
+  await writeFile(path.join(dir, 'mods', 'fabric-api-0.92.13+1.20.1.jar'), jarBytes('fapi-old'));
+  await mkdir(path.join(dir, 'logs'));
+  await writeFile(path.join(dir, 'logs', 'latest.log'), log);
+
+  const testBoot: TestBootPorts = {
+    runner: {
+      availability: async () => ({ ok: true, downloadBytes: 0, cacheDir: '/c', freeMemoryBytes: 64 * 1024 ** 3, freeDiskBytes: 500 * 1024 ** 3 }),
+      prepare: async () => ({ ok: true }),
+      run: async () => ({ kind: 'exited', exitCode: 0, worldEntered: true, logText: '', durationMs: 30_000 }) as TestBootRun,
+      clearCache: async () => ({ freedBytes: 0 }),
+      cacheLocation: () => '/cache',
+    } as TestBootRunner,
+    launcher: { discoverJdks: async () => [{ majorVersion: 21, javaPath: 'java' }] },
+    settings: { read: async () => ({ consent: { givenAt: 'now' } }) as TestBootSettings, write: async () => {} },
+  };
+  const services = createDesktopServices({
+    instanceFs: new GuardedInstanceFs(),
+    packFormat: new PackwizFormat(),
+    provider: catalog,
+    transport: fakeTransport(),
+    testBoot,
+  });
+
+  const listed = await services.diagnoseFix({ instancePath: dir });
+  assert.equal(listed.exitCode, 0, listed.output);
+  assert.equal(listed.data?.plan?.proposals[0]?.label, 'Fix: replace fabric-api with its 1.21.1 build');
+
+  const before = await readdir(path.join(dir, 'mods'));
+  const preview = await services.diagnoseFix({ instancePath: dir, pick: '1' });
+  assert.equal(preview.data?.request?.ok, true);
+  assert.deepEqual(await readdir(path.join(dir, 'mods')), before, 'a preview writes nothing');
+
+  assert.equal((await services.diagnoseFix({ instancePath: dir, pick: 'first' })).exitCode, 2);
+
+  const applied = await services.diagnoseFix({ instancePath: dir, pick: '1', apply: true });
+  assert.equal(applied.exitCode, 0, applied.output);
+  assert.equal(applied.data?.applied, true);
+  assert.equal(applied.data?.testBoot?.outcome, 'passed');
+  assert.ok((await readdir(path.join(dir, 'mods'))).includes('fabric-api-0.116.7+1.21.1.jar'));
+});
+
+// ── Machine fit (spec 0027) ──────────────────────────────────────────────────────────────────
+
+/** Fake machine ports: a 16 GB two-card laptop, Prism running or not, an in-memory preference. */
+function fakeMachine(running: boolean): MachinePorts & { prefs: Map<string, string> } {
+  const prefs = new Map<string, string>();
+  return {
+    machine: {
+      read: async () => ({
+        totalRamMb: 16384,
+        freeRamMb: 3584,
+        cpuThreads: 8,
+        os: { platform: 'win32', release: '10.0' },
+        gpus: [
+          { name: 'Intel(R) Iris(R) Xe Graphics', vendor: 'intel', kind: 'integrated' },
+          { name: 'NVIDIA GeForce RTX 3050 Laptop GPU', vendor: 'nvidia', kind: 'dedicated', vramMb: 4096 },
+        ],
+      }),
+    },
+    processes: { isRunning: async () => running },
+    gpuPreferences: {
+      supported: true,
+      location: 'HKCU\\Software\\MpaDesktopTest',
+      read: async (p: string) => (prefs.has(p) ? { present: true as const, data: prefs.get(p) ?? '' } : { present: false as const }),
+      write: async (p: string, v: { present: boolean; data?: string }) => {
+        if (v.present) prefs.set(p, v.data ?? '');
+        else prefs.delete(p);
+      },
+    },
+    gpuJournal: { list: async () => [], append: async () => undefined, markUndone: async () => undefined },
+    prefs,
+  };
+}
+
+async function fitInstance(): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'mpa-desktop-fit-'));
+  await writeFile(path.join(dir, 'instance.cfg'), 'InstanceType=OneSix\nMaxMemAlloc=14336\nOverrideMemory=true\nname=P\n');
+  await mkdir(path.join(dir, 'minecraft', 'config'), { recursive: true });
+  await writeFile(path.join(dir, 'minecraft', 'config', 'sodium-options.json'), '{ "performance": { "use_entity_culling": false } }\n');
+  return dir;
+}
+
+test('spec 0027: fit and tune return structured reports; a preview writes nothing; Prism running refuses', async (t) => {
+  const dir = await fitInstance();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const before = await readFile(path.join(dir, 'instance.cfg'), 'utf8');
+  const services = createDesktopServices({ instanceFs: new GuardedInstanceFs(), machine: fakeMachine(true) });
+
+  const fit = await services.fit({ instancePath: dir });
+  assert.equal(fit.data?.report.verdict, 'fits-if-apps-closed');
+  assert.ok((fit.data?.report.arithmetic.suggestedXmxMb ?? Infinity) <= (fit.data?.report.arithmetic.budgetMb ?? 0));
+
+  const preview = await services.tune({ instancePath: dir });
+  assert.equal(preview.exitCode, 0);
+  assert.deepEqual(preview.data?.plan.changes.map((c) => c.setting).sort(), ['MaxMemAlloc', 'performance.use_entity_culling']);
+  assert.equal(await readFile(path.join(dir, 'instance.cfg'), 'utf8'), before, 'a preview writes nothing');
+
+  const refused = await services.tune({ instancePath: dir, apply: true });
+  assert.equal(refused.exitCode, 1);
+  assert.match(refused.data?.refusal ?? '', /Prism Launcher is running/);
+  assert.equal(await readFile(path.join(dir, 'instance.cfg'), 'utf8'), before);
+  assert.ok(!(await readdir(dir)).includes('.mpa-backups'));
+
+  const after = await services.fitAfterSession({ instancePath: dir });
+  assert.equal(after.data?.status, 'no-log');
+  const undo = await services.tuneUndoGpu({});
+  assert.equal(undo.data?.applied, false);
+});
+
+test('spec 0027: desktop tune applies through the guarded seam when Prism is closed', async (t) => {
+  const dir = await fitInstance();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const services = createDesktopServices({ instanceFs: new GuardedInstanceFs(), machine: fakeMachine(false) });
+  const applied = await services.tune({ instancePath: dir, apply: true });
+  assert.equal(applied.exitCode, 0);
+  assert.equal(applied.data?.instance?.applied, true);
+  assert.match(await readFile(path.join(dir, 'instance.cfg'), 'utf8'), /MaxMemAlloc=11264/);
+  assert.ok((await readdir(dir)).includes('.mpa-backups'), 'backup + history, undoable from History');
 });

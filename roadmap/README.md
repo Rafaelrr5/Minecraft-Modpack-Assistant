@@ -132,7 +132,9 @@ Every `phase-N-*.md` follows the same template:
 > [`0022`](../specs/0022-desktop-app/spec.md); [ADR 0008](../docs/decisions/0008-desktop-app-electron.md),
 > amending [ADR 0003](../docs/decisions/0003-cli-first-form-factor.md)). The Electron main process runs
 > the core in-process (keeping local `.minecraft` access); an isolated React renderer surfaces the
-> dry-run → confirm safety on screen. **Phase 8 (Productization / SaaS) follows.**
+> dry-run → confirm safety on screen. Every capability now has a screen, including the two
+> conversations (Discover, Assistant); a recorded full run in the app and a UI review remain before
+> the spec closes. **Phase 8 (Productization / SaaS) follows.**
 
 ## Phase map
 

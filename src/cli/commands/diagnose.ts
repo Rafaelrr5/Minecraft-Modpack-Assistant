@@ -30,6 +30,8 @@ export interface DiagnoseOptions {
   readonly json?: boolean;
   readonly minecraft?: string;
   readonly loader?: LoaderFamily;
+  /** Set by `diagnose --fix`: the diagnosis leads into a fix, so it does not claim to be read-only. */
+  readonly partOfFix?: boolean;
 }
 
 const DEFAULT_LOG_PATH = 'logs/latest.log';
@@ -97,7 +99,7 @@ export async function runDiagnose(
     report,
     sources: { crashReport: crashReportText !== null, log: logText !== null },
   });
-  write(renderDiagnosis(report, { json: options.json === true }));
+  write(renderDiagnosis(report, { json: options.json === true, readOnlyNote: options.partOfFix !== true }));
   return 0; // diagnosis is informational; usage errors are signalled by the arg parser.
 }
 

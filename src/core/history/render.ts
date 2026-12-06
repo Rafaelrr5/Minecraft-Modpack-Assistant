@@ -54,7 +54,7 @@ export function renderHistory(history: ChangeHistory): string {
             ? 'can be undone'
             : `cannot be undone (${item.reason ?? 'incomplete'})`;
       lines.push(
-        `  ${item.id}  ${describeChange(entry, history).padEnd(12)} ${when(entry.createdAt)}  ${entry.files.length} file(s), ${describeTest(entry)}, ${state}${interrupted}`,
+        `  ${item.id}  ${describeChange(entry, history).padEnd(12)}  ${when(entry.createdAt)}  ${entry.files.length} file(s), ${describeTest(entry)}, ${state}${interrupted}`,
       );
     } else if (item.kind === 'legacy') {
       lines.push(`  ${item.id}  (old backup, ${item.fileCount} file(s), no record — restore by hand from ${item.path})`);

@@ -61,7 +61,7 @@ building/launching (Phase 4); CurseForge sourcing (later). Requirements predicti
 ## 5. Specs to be written
 
 - ✅ Seeded: [`0002-system-requirements-prediction`](../specs/0002-system-requirements-prediction/spec.md)
-  (status: planned) — explicitly requested.
+  (status: done) — explicitly requested.
 - `NNNN-mod-orchestration`: list intake, recommendation/composition, dependency resolution,
   categorization (authored when the phase starts).
 

@@ -23,6 +23,10 @@ export interface WorkflowState {
   readonly loader: string;
   /** Comma-separated mod slugs carried from Resolve into Build. */
   readonly include: string;
+  /** Theme of a brief confirmed on Discover/Assistant; empty when none. Lets Resolve suggest mods. */
+  readonly briefTheme: string;
+  /** Playstyle of that brief; empty when none. */
+  readonly briefPlaystyle: string;
   /** Steps that have completed successfully in this session (exit code 0, write applied). */
   readonly completed: readonly StepId[];
   /** Set when a launch crashed — the Diagnose screen reads it so the crash opens diagnostics. */
@@ -44,6 +48,8 @@ export const INITIAL_WORKFLOW: WorkflowState = {
   minecraft: '1.21.1',
   loader: 'neoforge',
   include: '',
+  briefTheme: '',
+  briefPlaystyle: '',
   completed: [],
   lastCrash: false,
 };

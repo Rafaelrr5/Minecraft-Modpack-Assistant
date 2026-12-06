@@ -146,6 +146,74 @@ Phase 0 — toolchain, core domain model, Modrinth provider,
   backups, uploading/publishing, **hosted/sandboxed launch runners + full client bootstrap
   (assets/auth)**, and **Phase 8 (Productization / SaaS)** are next.
 
+## 2026-12-06 — Spec 0022 T-0022-10 (Discover and Assistant screens)
+
+- **Desktop:** the last two `planned` capabilities now have screens; every capability in
+  `src/desktop/shared/capabilities.ts` is `implemented`. Each conversation is one guarded call
+  (`mpa:discover`, `mpa:assistant`) that runs the CLI's own loop (`runDiscover`, 0001;
+  `runAssistantSession`, 0017) unchanged over `src/desktop/interactive-session.ts`: lines stream as
+  `LOG_EVENT`, questions go out as `PROMPT_EVENT (id, prompt, kind)` and come back as `REPLY_EVENT`.
+  Services in `src/desktop/interactive-services.ts`; `main/interactive.ts` binds the session to
+  `ipcMain` and `guardReply`.
+- **Guarantees:** one reply listener per open question, removed on answer, cancel or window close
+  (tested with a fake bus); the assistant's build write is answered only by the on-screen Confirm
+  (`yes`/`no`), never typed text; before a model session the screen shows the provider the
+  `MPA_LLM_PROVIDER` selector picks and what is sent, and needs a tick plus Start; with no key it
+  runs the CLI's deterministic mode. Discover writes nothing; "Use this brief" carries version,
+  loader, theme and playstyle into Resolve, which can suggest mods that fit the brief.
+- **Spec 0022 reconciliation:** T-0022-06 and T-0022-15 closed on CI evidence (run 47470970616,
+  `main` passing); T-0022-13/14 partial; spec stays `in-progress` until a recorded GUI run covers
+  AC-1/AC-5 and the UI review is done.
+- **Run after the merge with 0027/0030:** `desktop:smoke` and `desktop:e2e` pass (real offline
+  Discover conversation, Assistant disclosure with nothing sent before Start); screenshots taken.
+  Not run: a live model session with a real key.
+- **Integration (same day):** `diagnose --fix` caps a memory fix at this PC's budget from `0027`;
+  `tune` no longer lists settings files of mods that are not in the pack; an inline checkbox inside a
+  form grid now sits on one row with its label (CSS specificity); `diagnose --fix --apply` no longer
+  claims to be read-only.
+
+## 2026-12-06 — Spec 0030 (one-click crash fixes)
+
+- **Spec [`0030`](../specs/0030-one-click-crash-fixes/spec.md) (done — live: a fix passed a real test
+  boot in 78 s and was undone byte-for-byte; the desktop flow ran end to end):** new core module
+  `src/core/crash-fixes/` turns each `0010` finding into a numbered fix, "already fixed" or "can't fix"
+  with the reason. Mod builds come from `resolveModpack` (spec 0006, release first) with a brief built
+  from the pack; memory from `predictRequirements` (0002) with an optional cap (the `0027` seam); Java
+  from DOMAIN-KNOWLEDGE §2. Chosen fixes become one request — packwiz files, `mpa-launch.json` and
+  hash-verified jars (`planDownload`, 0018) — gated by `testBootStep` (0029) and applied through the
+  guarded `InstanceFs` with a `Fix: …` label, so `mpa undo` reverses it (0028). Removals are never part
+  of `all` and carry a sourced world warning (DOMAIN-KNOWLEDGE §6.4). CLI `diagnose --fix [n|n,m|all]
+  [--apply]` (+ test-boot flags, `--json`); desktop channel `mpa:diagnose-fix` with guard schema and a
+  "Fix this" panel on the Explain-a-crash screen.
+
+## 2026-12-06 — Spec 0027 (machine fit & performance tuning)
+
+- **Decision:** [ADR 0012](./decisions/0012-gpu-preference-write-outside-instance.md) accepted — the
+  Windows per-program graphics preference is the one write outside a game instance: own port, the
+  previous value recorded before the write, read back after it, exact undo with `mpa tune --undo-gpu`,
+  keys restricted to `HKCU\Software\`.
+- **Spec [`0027`](../specs/0027-machine-fit-tuning/spec.md) (in-progress):** core `src/core/fit/`
+  (budget = total − 4096 MB OS − 1024 MB Java overhead; verdict `fits` / `fits-if-apps-closed` /
+  `does-not-fit` / `unknown`; heavy features and tuning profiles as data; GPU rules; session-log
+  check), ports `src/core/ports/machine.ts`, adapters `src/integration/machine/` (node:os + one hidden
+  PowerShell query, tasklist, registry via PowerShell read / `reg.exe` write). CLI `mpa fit`,
+  `mpa fit --after-session`, `mpa tune [--gpu] [--apply]`, `mpa tune --undo-gpu`; desktop Machine fit
+  screen. `build` caps the `-Xmx` it writes at the machine budget (FR-8). Sources: DOMAIN-KNOWLEDGE §11
+  [S30]–[S45]; the Constitution P5 gate is closed.
+- **Planning amendments:** GPU fix confirmed by the next game log (no hidden GL probe), "set, not
+  confirmed yet" until then; tuning keys changed only when the mod's own file already has them;
+  verdict `unknown` when the need is not known; Prism refusal covers every apply into its instance.
+- **Live:** read-only `mpa fit` on the development laptop; tune preview (zero bytes) → apply → undo
+  (byte-identical) on a throwaway instance; registry round-trip on a throwaway key, deleted —
+  [`evidencias/live-fit-2026-12-06.md`](../specs/0027-machine-fit-tuning/evidencias/live-fit-2026-12-06.md).
+  Found and fixed during the run: Windows answers `reg.exe` errors in the display language, so reads
+  moved to a language-independent JSON query; Prism stores `JavaPath` with `/`, Windows names the
+  preference with `\`, so the path is normalised.
+- **Gates:** `npm run check` 746 tests / 739 pass / 0 fail / 7 skipped (baseline 711);
+  `desktop:typecheck` and `desktop:build` green; gitleaks no leaks.
+- **Open:** confirmation on a real game session, and a desktop screenshot/smoke run (the game and GUI
+  could not run during this change).
+
 ## 2026-12-04 — Spec 0029 (test boot before a change is kept)
 
 - **Decision:** [ADR 0011](./decisions/0011-test-boot-runner-downloads-game-files.md) accepted — for

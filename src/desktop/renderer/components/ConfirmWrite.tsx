@@ -22,6 +22,10 @@ export interface ConfirmWriteProps {
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
   readonly busy: boolean;
+  /** Wording for a destructive change that is not an overwrite (e.g. removing a mod — spec 0030). */
+  readonly destructiveWarning?: string;
+  /** Label of the separate tick a destructive change needs. */
+  readonly forceLabel?: string;
 }
 
 export function ConfirmWrite({
@@ -33,6 +37,8 @@ export function ConfirmWrite({
   onConfirm,
   onCancel,
   busy,
+  destructiveWarning,
+  forceLabel,
 }: ConfirmWriteProps): JSX.Element {
   // The core refuses a destructive apply without force; don't offer a button that cannot succeed.
   const blocked = destructive && !force;
@@ -46,8 +52,8 @@ export function ConfirmWrite({
       {destructive && (
         <>
           <p className="warn-line">
-            This replaces files that already exist. A backup is taken before anything is
-            overwritten, but this is a separate decision — tick the box to allow it.
+            {destructiveWarning ??
+              'This replaces files that already exist. A backup is taken before anything is overwritten, but this is a separate decision — tick the box to allow it.'}
           </p>
           <label className="inline">
             <input
@@ -55,7 +61,7 @@ export function ConfirmWrite({
               checked={force}
               onChange={(e) => onForceChange(e.target.checked)}
             />
-            Allow overwriting existing files
+            {forceLabel ?? 'Allow overwriting existing files'}
           </label>
         </>
       )}

@@ -319,3 +319,70 @@ test('testboot accepts its documented options and refuses anything else', () => 
   assert.match(refused(IPC.testboot, [{ cacheDir: 'C:/Windows' }]), /unknown key "cacheDir"/);
   assert.match(refused(IPC.testboot, [{ status: true }, { extra: true }]), /at most 1/);
 });
+
+// --- spec 0022 T-0022-10: conversations ---
+
+test('discover/assistant accept a plain session id and their documented options only', () => {
+  assert.deepEqual(ok(IPC.discover, [{ sessionId: 'discover-abc_1', audienceLevel: 'beginner' }]), [
+    { sessionId: 'discover-abc_1', audienceLevel: 'beginner' },
+  ]);
+  ok(IPC.assistant, [{ sessionId: 'assistant-1', expert: true, instancePath: 'C:/games/pack', noLlm: false }]);
+  ok(IPC.assistantInfo, []);
+  ok(IPC.sessionCancel, [{ sessionId: 'assistant-1' }]);
+
+  assert.match(refused(IPC.discover, [{}]), /sessionId is required/);
+  assert.match(refused(IPC.discover, [{ sessionId: '../../etc' }]), /sessionId must be 1-64/);
+  assert.match(refused(IPC.discover, [{ sessionId: 'x'.repeat(65) }]), /sessionId must be 1-64/);
+  assert.match(refused(IPC.discover, [{ sessionId: 'd1', audienceLevel: 'god' }]), /audienceLevel/);
+  // The model choice is the main process's: a renderer cannot hand it a key or a provider.
+  assert.match(refused(IPC.assistant, [{ sessionId: 'a1', apiKey: 'k' }]), /unknown key "apiKey"/);
+  assert.match(refused(IPC.assistant, [{ sessionId: 'a1', provider: 'google' }]), /unknown key "provider"/);
+  assert.match(refused(IPC.assistant, [{ sessionId: 'a1', noLlm: 'yes' }]), /must be a boolean/);
+  assert.match(refused(IPC.assistantInfo, [{}]), /at most 0 argument/);
+  assert.match(refused(IPC.sessionCancel, [{ sessionId: 'a1', all: true }]), /unknown key "all"/);
+});
+
+test('conversations run through the guarded handler and clean up when the window goes', async () => {
+  const source = await read('src/desktop/main/ipc.ts');
+  for (const channel of ['IPC.discover', 'IPC.assistant', 'IPC.assistantInfo', 'IPC.sessionCancel']) {
+    assert.match(source, new RegExp(`handle\\(${channel.replace('.', '\\.')},`), `${channel} must use handle()`);
+  }
+  assert.match(source, /once\('destroyed'/, 'a closed window must cancel its conversations');
+  assert.match(source, /conversation\.cancel\(\)/, 'a finished conversation must be cancelled (listener removed)');
+  const interactive = await read('src/desktop/main/interactive.ts');
+  assert.match(interactive, /bus: ipcMain/, 'the real session binds the tested session logic to ipcMain');
+});
+
+test('diagnoseFix (spec 0030) accepts its documented options and refuses anything else', () => {
+  for (const payload of [
+    { instancePath: 'C:/games/pack' },
+    { instancePath: 'C:/games/pack', pick: '1,3' },
+    { instancePath: 'C:/games/pack', pick: 'all', apply: true, noTestBoot: true },
+    { instancePath: 'C:/games/pack', pick: '2', apply: true, keepAnyway: true, testTimeLimitSec: 600 },
+    { instancePath: 'C:/games/pack', crashPath: 'crash-reports/c.txt', loader: 'fabric', minecraft: '1.21.1' },
+  ]) {
+    assert.deepEqual(ok(IPC.diagnoseFix, [payload]), [payload]);
+  }
+  assert.match(refused(IPC.diagnoseFix, [{}]), /instancePath is required/);
+  assert.match(refused(IPC.diagnoseFix, [{ instancePath: 'C:/p', apply: 'yes' }]), /apply must be a boolean/);
+  assert.match(refused(IPC.diagnoseFix, [{ instancePath: 'C:/p', pick: 1 }]), /pick must be a string/);
+  // No second-opinion upload and no way to raise the memory cap from the renderer.
+  assert.match(refused(IPC.diagnoseFix, [{ instancePath: 'C:/p', mclogs: true }]), /unknown key "mclogs"/);
+  assert.match(refused(IPC.diagnoseFix, [{ instancePath: 'C:/p', maxXmxMb: 99999 }]), /unknown key "maxXmxMb"/);
+});
+
+// --- spec 0027: machine fit & tuning ---
+
+test('fit/tune accept their documented options and refuse anything else', () => {
+  assert.ok(validateInvocation(IPC.fit, [{ instancePath: 'C:/games/pack', xmxMb: 8192, javaPath: 'C:/Java/bin/javaw.exe', shaders: true }]).ok);
+  assert.ok(validateInvocation(IPC.fit, [{}]).ok, 'a machine-only check needs no folder');
+  assert.ok(validateInvocation(IPC.fitAfterSession, [{ instancePath: 'C:/games/pack' }]).ok);
+  assert.ok(validateInvocation(IPC.tune, [{ instancePath: 'C:/games/pack', gpu: true, apply: true }]).ok);
+  assert.ok(validateInvocation(IPC.tuneUndoGpu, [{ apply: true, force: false }]).ok);
+  assert.match(refused(IPC.tune, [{ apply: true }]), /instancePath/);
+  assert.match(refused(IPC.fit, [{ xmxMb: -1 }]), /xmxMb/);
+  assert.match(refused(IPC.fit, [{ pack: { loader: 'fabric' } }]), /pack/, 'catalog sizing is not offered over IPC');
+  assert.match(refused(IPC.tune, [{ instancePath: 'C:/p', fileChanges: [] }]), /fileChanges/);
+  assert.match(refused(IPC.tuneUndoGpu, [{ location: 'HKLM\\SYSTEM' }]), /location/, 'the registry key is never taken from the renderer');
+  assert.match(refused(IPC.fitAfterSession, [{}]), /instancePath/);
+});

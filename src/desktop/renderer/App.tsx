@@ -18,10 +18,13 @@ import {
   PLANNED_CAPABILITIES,
   capabilityById,
 } from '../shared/capabilities.ts';
+import { AssistantScreen } from './screens/AssistantScreen.tsx';
 import { BuildScreen } from './screens/BuildScreen.tsx';
 import { DiagnoseScreen } from './screens/DiagnoseScreen.tsx';
+import { DiscoverScreen } from './screens/DiscoverScreen.tsx';
 import { DoctorScreen } from './screens/DoctorScreen.tsx';
 import { ExportScreen } from './screens/ExportScreen.tsx';
+import { FitScreen } from './screens/FitScreen.tsx';
 import { HistoryScreen } from './screens/HistoryScreen.tsx';
 import { InstallScreen } from './screens/InstallScreen.tsx';
 import { KubeJsScreen } from './screens/KubeJsScreen.tsx';
@@ -50,12 +53,15 @@ export const SCREENS: Readonly<Record<string, (props: { expert: boolean }) => JS
   doctor: DoctorScreen,
   history: HistoryScreen,
   testboot: TestBootScreen,
+  fit: FitScreen,
   quests: QuestsScreen,
   kubejs: KubeJsScreen,
   updates: UpdatesScreen,
   migrate: MigrateScreen,
   export: ExportScreen,
   release: ReleaseScreen,
+  discover: DiscoverScreen,
+  assistant: AssistantScreen,
 };
 
 export function App(): JSX.Element {
@@ -122,19 +128,21 @@ export function App(): JSX.Element {
             })}
           </nav>
 
-          <div className="nav-group planned">
-            <div className="nav-group-title">Not in the app yet</div>
-            <p className="planned-note">
-              These work today from the terminal. They get their own screens in a later step.
-            </p>
-            <ul className="planned-list">
-              {PLANNED_CAPABILITIES.map((c) => (
-                <li key={c.id}>
-                  {c.label} <code>{c.cli}</code>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {PLANNED_CAPABILITIES.length > 0 && (
+            <div className="nav-group planned">
+              <div className="nav-group-title">Not in the app yet</div>
+              <p className="planned-note">
+                These work today from the terminal. They get their own screens in a later step.
+              </p>
+              <ul className="planned-list">
+                {PLANNED_CAPABILITIES.map((c) => (
+                  <li key={c.id}>
+                    {c.label} <code>{c.cli}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </aside>
 
         <main className="main">

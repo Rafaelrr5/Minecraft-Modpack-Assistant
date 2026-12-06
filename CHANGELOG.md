@@ -40,8 +40,9 @@ package. The section below describes the state of `main`.
   launcher's own metadata feed. The client download, assets, natives and account authentication
   stay with the launcher — we never bootstrap Minecraft ourselves.
 - **A desktop application (alpha).** An Electron GUI over the same core, packaged as a Windows
-  NSIS installer. Twelve of the fourteen capabilities have a real screen; Discover and
-  Assistant have none and are listed with the CLI command that works today.
+  NSIS installer. All seventeen capabilities have a real screen, including Discover and Assistant,
+  which hold the conversation on screen; the Assistant shows what would be sent to a language
+  model before anything is, works without a key, and writes only after an on-screen Confirm.
 - **The opening package for going public:** contributor guide, security policy with a stated
   threat model, support policy, issue and pull-request templates, and this changelog.
 

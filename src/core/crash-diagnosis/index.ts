@@ -11,7 +11,7 @@ export * from './remediation.ts';
 export * from './diagnose.ts';
 export * from './render.ts';
 export { detectOutOfMemory } from './detectors/out-of-memory.ts';
-export { detectWrongJava } from './detectors/wrong-java.ts';
+export { detectWrongJava, javaFromClassfile } from './detectors/wrong-java.ts';
 export { detectMissingDependency } from './detectors/missing-dependency.ts';
 export { detectWrongGameVersion, parseWrongGameVersions } from './detectors/wrong-game-version.ts';
 export { detectMixinApply } from './detectors/mixin-apply.ts';

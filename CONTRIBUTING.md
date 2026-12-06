@@ -145,10 +145,9 @@ change to behaviour with no test.
   provider-agnostic; only the Modrinth adapter is implemented.
 - More entries in the **known-bad mod-combination** table used by the conflict pre-flight.
 - Additional recorded **contract-test fixtures** for the Modrinth adapter.
-- One of the two remaining **desktop screens** listed in
-  [spec 0022](./specs/0022-desktop-app/spec.md) — Discover and Assistant are the only
-  capabilities with no GUI screen, because both need a back-and-forth conversation rather than
-  a single request. Twelve screens already exist and follow the same preview → confirm pattern.
+- A **review pass of the desktop screens** ([spec 0022](./specs/0022-desktop-app/spec.md),
+  T-0022-13) — all seventeen exist and follow the same preview → confirm pattern; the two
+  conversation screens (Discover, Assistant) are the newest and the least exercised.
 
 ## Reporting a security issue
 

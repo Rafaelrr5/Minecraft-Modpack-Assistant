@@ -56,7 +56,7 @@
 
 ### Electron shell (built by electron-vite; out of `npm run check`)
 
-- [ ] **T-0022-06 — Toolchain + package wiring**
+- [x] **T-0022-06 — Toolchain + package wiring**
   - **Deliverable:** add desktop devDeps + `desktop:dev|build|dist|typecheck` scripts to
     `package.json`; `electron.vite.config.ts`; `electron-builder.yml`; `src/desktop/tsconfig.json`;
     exclude `src/desktop/{main,preload,renderer}/**` from root `tsconfig*.json`; add eslint ignores.
@@ -72,6 +72,14 @@
     changing the lockfile; `npm run check` passed (392 tests, none skipped); desktop typecheck
     and build passed. No GUI runtime or installer claim. The task remains open pending an
     authorized commit and clean-checkout/remote CI verification on the CI Node 22 environment.
+  - **Closed (reconciled 2026-12-06):** the remaining condition — a clean `npm ci` and the desktop
+    gates passing in remote CI on Node 22 — is met. Evidence: `package.json` carries the
+    `desktop:dev|build|dist|typecheck` scripts; `electron.vite.config.ts`, `electron-builder.yml` and
+    `src/desktop/tsconfig.json` exist; the root `tsconfig.json` excludes
+    `src/desktop/{main,preload,renderer}`; `.github/workflows/ci.yml` runs `npm ci` then the core
+    gates plus `desktop:typecheck` and `desktop:build` on Node 22; the CI badge for `main` reads
+    *passing* for run 47470970616 (commit `0eaf076`, the current `main`). Locally on that commit:
+    `npm run check`, `desktop:typecheck` and `desktop:build` pass.
 
 - [x] **T-0022-07 — Main process + preload**
   - **Deliverable:** `main/index.ts` (BrowserWindow w/ contextIsolation, no nodeIntegration,
@@ -135,11 +143,52 @@
     guarded Build path (spec 0013 FR-7). Migrate states the single all-or-nothing verdict (spec 0014
     FR-6), names every mod with nothing to move to, and likewise never writes. The e2e harness
     asserts both screens expose zero write controls.
-- [ ] **T-0022-10 — Interactive screens:** discover, assistant (via `interactive.ts`). **Maps to:**
+- [x] **T-0022-10 — Interactive screens:** discover, assistant (via `interactive.ts`). **Maps to:**
   FR-6, FR-7, AC-5. **Done when:** Q/A turns + streaming work; egress disclosed; no-key degrades.
-  - **The only capabilities still `planned`** in `src/desktop/shared/capabilities.ts`. They need the
-    bidirectional prompt/reply channel (`PROMPT_EVENT`/`REPLY_EVENT`), not request/response, so they
-    stay listed with their working CLI command rather than offered as a button that cannot converse.
+  - **Shipped:** both are `implemented` in `src/desktop/shared/capabilities.ts`; no capability is
+    `planned` any more (the sidebar's "Not in the app yet" block renders only when one is).
+    Each conversation is one guarded `invoke` (`mpa:discover`, `mpa:assistant`) that runs the CLI's
+    own loop unchanged — `runDiscover` (0001) and `runAssistantSession` (0017) — over the
+    Electron-free session in `src/desktop/interactive-session.ts`: `write` streams a `LOG_EVENT`,
+    `question` sends `PROMPT_EVENT (id, prompt, kind)` and resolves on the matching `REPLY_EVENT`.
+    `main/interactive.ts` binds it to `ipcMain` + `guardReply`; `src/desktop/interactive-services.ts`
+    holds the two service methods.
+  - **Turns + streaming:** the renderer (`components/Conversation.tsx`) keys every event by a
+    session id it picks (validated as 1-64 plain characters; a live id cannot be reused), shows the
+    transcript, and offers an answer box. Discover ends with the brief rendered for confirmation and
+    a "Use this brief" step that carries version, loader, theme and playstyle into Resolve, where a
+    new option asks the resolve to suggest mods that fit it. Discover writes nothing.
+  - **Egress (FR-7):** the Assistant screen first reads `mpa:assistant-info` — the
+    `MPA_LLM_PROVIDER` decision from key *presence* only, nothing constructed or contacted — and
+    shows which provider would be used and what would be sent; a model session needs a ticked
+    acknowledgement and an explicit Start. **No key:** the screen says so and starts the same
+    deterministic mode as `mpa assistant`, with the CLI's own note in the transcript.
+  - **Writes:** the assistant's only write (`apply_build`) keeps the core's in-dialogue gate; its
+    prompt is tagged `confirm-write`, the screen shows the shared `ConfirmWrite` card (overwrite
+    needs the extra tick), and the main process accepts only `yes`/`no` for that question, so typed
+    text cannot stand in for Confirm.
+  - **Cleanup:** cancel (End conversation, leaving the screen, or the window closing) rejects the
+    pending question with `SessionCancelledError`, removes its reply listener, and the call resolves
+    with exit code 130; every finished conversation is cancelled and forgotten in a `finally`.
+  - **Verification (`npm run check`):** `src/desktop/interactive-session.test.ts` (9 — listener
+    count 1 while asking and 0 after answer/cancel/closed window, foreign or mismatched replies
+    ignored, write confirmation ignores typed text, duplicate id refused, a drift guard that reads
+    the core prompts, the real Discover loop end-to-end over a fake bus, and a mid-conversation
+    close); `src/desktop/interactive-services.test.ts` (6 — no-key info and degrade, provider
+    selection without construction, `noLlm`, and a scripted model proving "no" writes nothing and
+    Confirm applies once through the guarded writer); `src/desktop/ipc-guard.test.ts` (+2 — the new
+    schemas refuse unknown keys such as `apiKey`/`provider`, bad ids, and the wiring drift guards).
+    Negative controls: removing the confirm-write filter fails 2 tests; removing the listener
+    removal fails 7. `desktop:typecheck` and `desktop:build` pass.
+  - **Not yet run:** the GUI itself. `desktop:smoke` (now also expects the Discover and Assistant
+    nav items) and `desktop:e2e` (now holds a real Discover conversation, carries the brief into
+    Resolve, and checks the Assistant discloses and sends nothing before Start) were extended but
+    not executed in this change; screenshots and a live model session are also outstanding.
+  - **Run 2026-12-06 (after the merge with 0027/0030):** `desktop:smoke` and `desktop:e2e` pass,
+    including the real offline Discover conversation (2 questions, follow-up, brief confirmed, version
+    and loader carried to Resolve) and the Assistant's disclosure with nothing sent before Start;
+    `desktop:screenshot` captured both screens (no-key notice and "Start without a language model"
+    shown). Still outstanding: a live model session with a real key.
 - [x] **T-0022-11 — Remaining write screens:** install, launch, quests, kubejs (+ `describe`),
   export, release — each Confirm-gated. **Maps to:** FR-4, FR-5, AC-2, AC-4. **Done when:** each
   writes only after Confirm; NL `describe` validated by the `0011`/`0012` pipeline before write.
@@ -164,7 +213,7 @@
 
 ### Packaging, polish, docs
 
-- [ ] **T-0022-15 — Desktop CI gate**
+- [x] **T-0022-15 — Desktop CI gate**
   - **Deliverable:** required `desktop:typecheck` and `desktop:build` steps in the existing
     CI job; lockfile synchronized with the already-declared desktop dependencies. Plus a required
     runtime `desktop:smoke` step (t_683f3196): a green build does not prove the packaged GUI has a
@@ -176,6 +225,13 @@
   - **Done when:** `npm ci`, `npm run check`, `npm run desktop:typecheck`,
     `npm run desktop:build`, `node scripts/desktop-smoke.mjs` and `node scripts/desktop-e2e.mjs`
     pass; the workflow retains the core/CLI gate without an installer step.
+  - **Closed (reconciled 2026-12-06):** `.github/workflows/ci.yml`'s `build · lint · test` job runs
+    exactly that list, in order, on Node 22 (`npm ci` → typecheck → lint → build → test →
+    `desktop:typecheck` → `desktop:build` → `node scripts/desktop-smoke.mjs` →
+    `node scripts/desktop-e2e.mjs`), with no installer step; the installer lives in the separate
+    `windows-installer` job. The `main` badge reads *passing* for run 47470970616 (commit `0eaf076`),
+    and that run published the `windows-installer` artifact. The smoke/e2e additions made by
+    T-0022-10 have not run in CI yet — they run on the next push.
 
 - [x] **T-0022-12 — Packaging:** `desktop:dist` → Windows installer. **Maps to:** FR-8, AC-7.
   **Done when:** an installer is produced on the host OS.
@@ -209,12 +265,34 @@
   - **CI:** a `windows-installer` job builds the real installer on `windows-latest`, re-checks the
     icon and the checksums, and uploads the `.exe` + `SHA256SUMS.txt` as artifacts. Not yet exercised
     on GitHub — nothing was pushed from this run.
-- [ ] **T-0022-13 — Polish:** apply `frontend-design`; cohesive, distinctive UI; dual-audience.
+- [~] **T-0022-13 — Polish:** apply `frontend-design`; cohesive, distinctive UI; dual-audience.
   **Maps to:** NFRs (friendly + P8). **Done when:** UI review passes; expert toggle everywhere.
-- [ ] **T-0022-14 — Docs & sync:** keep spec/plan/roadmap status + doc maps current; note any new
+  - **Met:** "expert toggle everywhere" — the one "Show technical detail" switch in the top bar
+    reaches all 16 screens (each takes the `expert` prop and uses it), and the e2e harness asserts
+    it reveals more on a produced report. One shared stylesheet; every screen ends in the shared
+    `Outcome` banner and every write goes through `ConfirmWrite`.
+  - **Missing:** no recorded UI review against `frontend-design`, and `styles.css` still says full
+    polish "lands with T-0022-13". Needs a screenshot pass of all 16 screens (`desktop:screenshot`)
+    and a written review.
+- [~] **T-0022-14 — Docs & sync:** keep spec/plan/roadmap status + doc maps current; note any new
   facts. **Maps to:** doc-map discipline. **Done when:** docs match shipped behavior; spec `done`.
+  - **Met (2026-12-06):** README, `specs/README.md`, `roadmap/README.md` and
+    `docs/IMPLEMENTATION-LOG.md` describe every capability as having a screen; the stale
+    "(status: planned)" labels for 0001/0002 in the phase-1/phase-2 roadmap files now read done.
+  - **Missing:** the spec cannot be marked `done` yet — see "What remains" below.
 
 ---
+
+## What remains before spec 0022 is `done`
+
+- **AC-1** — the e2e harness drives every step only through dry-runs; a GUI run that confirms the
+  writes and ends with a runnable instance (discovery → orchestration → build → install → launch)
+  has not been recorded.
+- **AC-5** — the no-key screen, disclosure and Start were seen in the running app (2026-12-06
+  e2e + screenshots); a session with a real model key has not been run.
+- **T-0022-10 runtime** — smoke and e2e passed 2026-12-06; one live model session with a real key
+  remains.
+- **T-0022-13** — the UI review.
 
 ## Definition of Done (feature)
 

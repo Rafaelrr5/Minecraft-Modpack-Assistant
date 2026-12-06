@@ -60,6 +60,16 @@ CurseForge update feeds at scale (Phase 8).
   alters what the game loads is test-booted headless (HeadlessMC, [ADR 0011](../docs/decisions/0011-test-boot-runner-downloads-game-files.md))
   and kept only if the pack reaches a world; a failure leaves everything unchanged and names the mod.
   Core `src/core/testboot/`, adapter `src/integration/testboot/`; `testboot` CLI + desktop screen.
+- [`0030-one-click-crash-fixes`](../specs/0030-one-click-crash-fixes/spec.md) ✅ — a crash's fix is
+  applied to the pack as one previewed, test-booted, undoable change (mod build swap, missing
+  dependency, side, Java, memory). Core `src/core/crash-fixes/`; `diagnose --fix` + desktop.
+- [`0027-machine-fit-tuning`](../specs/0027-machine-fit-tuning/spec.md) 🟡 — tuning an existing
+  instance: `mpa tune` previews safe changes (memory above the machine budget, Distant Horizons
+  distance/threads, Sodium/Embeddium culling switches, and with `--gpu` the Windows graphics card for
+  Java), applies them through the guarded seam (undo with `mpa undo`; the graphics setting with
+  `mpa tune --undo-gpu`, [ADR 0012](../docs/decisions/0012-gpu-preference-write-outside-instance.md)),
+  refuses while Prism Launcher runs, and `mpa fit --after-session` compares the next game session.
+  In progress: real-session confirmation and a desktop screenshot remain.
 
 ## 6. Dependencies
 

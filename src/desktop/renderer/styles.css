@@ -194,7 +194,8 @@ body {
   color: var(--muted);
 }
 
-.inline {
+.inline,
+.form-grid label.inline {
   flex-direction: row;
   align-items: center;
   gap: 8px;
@@ -514,4 +515,72 @@ code {
 
 .testboot-diagnosis {
   margin-top: 8px;
+}
+
+/* ── Conversations (Discover, Assistant — T-0022-10) ─────────────────────── */
+/* The transcript reuses the log pane's surface; the user's own answers sit on the accent edge so
+   a beginner can tell at a glance who said what. */
+.chat {
+  margin: 16px 0;
+}
+
+.chat-log {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  max-height: 420px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-turn {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13.5px;
+}
+
+.chat-ask {
+  font-weight: 600;
+}
+
+.chat-you {
+  align-self: flex-end;
+  max-width: 80%;
+  background: var(--bg-elev-2);
+  border-left: 3px solid var(--accent-strong);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.chat-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.chat-answer label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chat-answer textarea {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 9px 11px;
+  font: inherit;
+  resize: vertical;
+}
+
+.chat-answer textarea:focus {
+  outline: none;
+  border-color: var(--accent-strong);
 }

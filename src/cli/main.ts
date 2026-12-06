@@ -15,6 +15,7 @@ import { type OrchestrateOptions, runOrchestrateCli } from './commands/orchestra
 import { type BuildOptions, runBuildCli } from './commands/build.ts';
 import { type InstallOptions, runInstallCli } from './commands/install.ts';
 import { runHistoryCli, runUndoCli } from './commands/history.ts';
+import { runAfterSessionCli, runFitCli, runTuneCli, runUndoGpuCli } from './commands/fit.ts';
 import { runTestBootCli } from './commands/testboot.ts';
 import type { TestBootFlags } from './commands/testboot-gate.ts';
 import { type LaunchCommandOptions, runLaunchCli } from './commands/launch.ts';
@@ -22,6 +23,7 @@ import { type LaunchableOptions, runLaunchableCli } from './commands/launchable.
 import { type ExportOptions, runExportCli } from './commands/export.ts';
 import { type ReleaseOptions, runReleaseCli } from './commands/release.ts';
 import { type DiagnoseOptions, runDiagnoseCli } from './commands/diagnose.ts';
+import { type DiagnoseFixOptions, parseFixChoice, runDiagnoseFixCli } from './commands/diagnose-fix.ts';
 import { type QuestsOptions, runQuestsCli } from './commands/quests.ts';
 import { type KubeJsOptions, runKubeJsCli } from './commands/kubejs.ts';
 import { type UpdatesOptions, runUpdatesCli } from './commands/updates.ts';
@@ -40,6 +42,14 @@ function testBootFlags(values: {
     ...(values['keep-anyway'] ? { keepAnyway: true } : {}),
     ...(limit !== undefined && Number.isFinite(limit) && limit > 0 ? { testTimeLimitSec: limit } : {}),
   };
+}
+
+/**
+ * `diagnose --fix` with no value lists the fixes (spec 0030). `parseArgs` has no optional-value
+ * options, so a bare `--fix` (last, or followed by another option) is read as `--fix=list`.
+ */
+export function withBareFix(args: readonly string[]): string[] {
+  return args.map((arg, i) => (arg === '--fix' && (i + 1 >= args.length || args[i + 1]!.startsWith('-')) ? '--fix=list' : arg));
 }
 
 /**
@@ -317,6 +327,96 @@ async function runCommand(argv: readonly string[]): Promise<number> {
     });
   }
 
+  if (command === 'fit') {
+    const { values } = parseArgs({
+      args: [...rest],
+      options: {
+        instance: { type: 'string' },
+        'after-session': { type: 'boolean', default: false },
+        xmx: { type: 'string' },
+        java: { type: 'string' },
+        loader: { type: 'string' },
+        'loader-version': { type: 'string' },
+        mc: { type: 'string' },
+        mods: { type: 'string' },
+        shaders: { type: 'boolean', default: false },
+        json: { type: 'boolean', default: false },
+      },
+      allowPositionals: false,
+    });
+    const xmx = values.xmx !== undefined ? Number(values.xmx) : undefined;
+    if (xmx !== undefined && !(Number.isInteger(xmx) && xmx > 0)) {
+      process.stderr.write('fit: --xmx takes the memory in MB, e.g. --xmx 8192.\n');
+      return 2;
+    }
+    if (values['after-session']) {
+      if (values.instance === undefined) {
+        process.stderr.write('fit: --after-session needs --instance <dir> (the pack whose last game session to read).\n');
+        return 2;
+      }
+      return runAfterSessionCli({
+        instancePath: values.instance,
+        ...(values.java !== undefined ? { javaPath: values.java } : {}),
+        json: values.json === true,
+      });
+    }
+    let pack: OrchestrateOptions | undefined;
+    if (values.mc !== undefined || values.loader !== undefined || values.mods !== undefined) {
+      if (values.loader === undefined || !isLoaderFamily(values.loader) || values.mc === undefined) {
+        process.stderr.write('fit: sizing a mod list needs --loader <neoforge|forge|fabric|quilt>, --mc <version> and --mods <a,b,...>.\n');
+        return 2;
+      }
+      pack = {
+        loader: values.loader,
+        ...(values['loader-version'] !== undefined ? { loaderVersion: values['loader-version'] } : {}),
+        minecraft: values.mc,
+        include: (values.mods ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0),
+        shaders: values.shaders === true,
+      };
+    }
+    return runFitCli({
+      ...(values.instance !== undefined ? { instancePath: values.instance } : {}),
+      ...(pack ? { pack } : {}),
+      ...(xmx !== undefined ? { xmxMb: xmx } : {}),
+      ...(values.java !== undefined ? { javaPath: values.java } : {}),
+      shaders: values.shaders === true,
+      json: values.json === true,
+    });
+  }
+
+  if (command === 'tune') {
+    const { values } = parseArgs({
+      args: [...rest],
+      options: {
+        instance: { type: 'string' },
+        java: { type: 'string' },
+        gpu: { type: 'boolean', default: false },
+        apply: { type: 'boolean', default: false },
+        'undo-gpu': { type: 'boolean', default: false },
+        force: { type: 'boolean', default: false },
+        json: { type: 'boolean', default: false },
+      },
+      allowPositionals: false,
+    });
+    if (values['undo-gpu']) {
+      return runUndoGpuCli({ apply: values.apply === true, force: values.force === true, json: values.json === true });
+    }
+    if (values.instance === undefined) {
+      process.stderr.write('tune: --instance <dir> is required (the pack to tune).\n');
+      return 2;
+    }
+    return runTuneCli({
+      instancePath: values.instance,
+      ...(values.java !== undefined ? { javaPath: values.java } : {}),
+      gpu: values.gpu === true,
+      apply: values.apply === true,
+      json: values.json === true,
+    });
+  }
+
   if (command === 'launch') {
     const { values } = parseArgs({
       args: [...rest],
@@ -516,7 +616,7 @@ async function runCommand(argv: readonly string[]): Promise<number> {
 
   if (command === 'diagnose') {
     const { values } = parseArgs({
-      args: [...rest],
+      args: withBareFix(rest),
       options: {
         instance: { type: 'string' },
         crash: { type: 'string' },
@@ -525,6 +625,11 @@ async function runCommand(argv: readonly string[]): Promise<number> {
         json: { type: 'boolean', default: false },
         mc: { type: 'string' },
         loader: { type: 'string' },
+        fix: { type: 'string' },
+        apply: { type: 'boolean', default: false },
+        'no-test-boot': { type: 'boolean', default: false },
+        'keep-anyway': { type: 'boolean', default: false },
+        'test-time-limit': { type: 'string' },
       },
       allowPositionals: false,
     });
@@ -536,6 +641,35 @@ async function runCommand(argv: readonly string[]): Promise<number> {
     if (values.loader !== undefined && !isLoaderFamily(values.loader)) {
       process.stderr.write('diagnose: --loader must be one of neoforge|forge|fabric|quilt.\n');
       return 2;
+    }
+
+    // Spec 0030: `--fix` lists fixes, `--fix <n|n,m|all>` previews them, `--apply` applies them.
+    const fix = values.fix !== undefined ? parseFixChoice(values.fix) : undefined;
+    if (fix === null) {
+      process.stderr.write('diagnose: --fix takes a fix number, numbers like 1,3, or "all" (or nothing, to list them).\n');
+      return 2;
+    }
+    if (values.apply && (fix === undefined || fix === 'list')) {
+      process.stderr.write('diagnose: --apply needs --fix <n|all> to say which fix to apply. Run with --fix first to list them.\n');
+      return 2;
+    }
+    if (fix !== undefined) {
+      if (values.mclogs) {
+        process.stderr.write('diagnose: --mclogs is not used with --fix; run them separately.\n');
+        return 2;
+      }
+      const options: DiagnoseFixOptions = {
+        instancePath: values.instance,
+        ...(values.crash !== undefined ? { crashPath: values.crash } : {}),
+        ...(values.log !== undefined ? { logPath: values.log } : {}),
+        ...(values.mc !== undefined ? { minecraft: values.mc } : {}),
+        ...(values.loader !== undefined && isLoaderFamily(values.loader) ? { loader: values.loader } : {}),
+        json: values.json === true,
+        fix,
+        apply: values.apply === true,
+        testBoot: testBootFlags(values),
+      };
+      return runDiagnoseFixCli(options);
     }
 
     const options: DiagnoseOptions = {

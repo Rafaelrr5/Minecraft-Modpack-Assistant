@@ -13,3 +13,4 @@ export * from './integration/mclogs/index.ts';
 export * from './integration/packwiz/index.ts';
 export * from './integration/loader-versions/index.ts';
 export * from './integration/launcher-meta/index.ts';
+export * from './integration/machine/index.ts';

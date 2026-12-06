@@ -45,6 +45,7 @@ import { type UndoRunDetail, runHistory, runUndo } from '../cli/commands/history
 import type { ChangeHistory } from '../core/history/types.ts';
 import { type LaunchRunDetail, runLaunch } from '../cli/commands/launch.ts';
 import { type DiagnoseRunDetail, runDiagnose } from '../cli/commands/diagnose.ts';
+import { type DiagnoseFixRunDetail, parseFixChoice, runDiagnoseFix } from '../cli/commands/diagnose-fix.ts';
 import { runUpdates } from '../cli/commands/updates.ts';
 import { runMigrate } from '../cli/commands/migrate.ts';
 import { type ExportRunDetail, type PackExporter, runExport } from '../cli/commands/export.ts';
@@ -59,13 +60,29 @@ import { type KubeJsRunDetail, runKubeJs, runKubeJsAuthoring } from '../cli/comm
 import type { TestBootFlags, TestBootPorts } from '../cli/commands/testboot-gate.ts';
 import { realTestBootPorts } from '../cli/commands/testboot-ports.ts';
 import { type TestBootCommandDetail, runTestBootCommand } from '../cli/commands/testboot.ts';
+import {
+  type FitRunDetail,
+  type TuneRunDetail,
+  type UndoGpuRunDetail,
+  runAfterSession,
+  runFit,
+  runTune,
+  runUndoGpu,
+} from '../cli/commands/fit.ts';
+import type { AfterSessionReport } from '../core/fit/types.ts';
+import { type MachinePorts, createMachinePorts } from '../integration/machine/index.ts';
 
 import type {
   BuildCallOptions,
   CapabilityResult,
+  DiagnoseFixCallOptions,
   DiagnoseOptions,
   DoctorReport,
   ExportOptions,
+  FitAfterSessionCallOptions,
+  FitCallOptions,
+  TuneCallOptions,
+  UndoGpuCallOptions,
   HistoryOptions,
   InstallCallOptions,
   KubeJsCallOptions,
@@ -104,6 +121,11 @@ export interface DesktopPorts {
    * and kubejs test a change with these before keeping it, exactly as the CLI does.
    */
   readonly testBoot: TestBootPorts;
+  /**
+   * Machine fit ports (spec 0027): memory/graphics readout, the running-program check and the
+   * Windows graphics preference with its change record (ADR 0012).
+   */
+  readonly machine: MachinePorts;
 }
 
 /** The capability surface the Electron main process drives over IPC; mirrors `DesktopApi`. */
@@ -114,6 +136,7 @@ export interface DesktopServices {
   install(options: InstallCallOptions, onLog?: LogSink): Promise<CapabilityResult<InstallRunDetail>>;
   launch(options: LaunchCommandOptions, onLog?: LogSink): Promise<CapabilityResult<LaunchRunDetail>>;
   diagnose(options: DiagnoseOptions, onLog?: LogSink): Promise<CapabilityResult<DiagnoseRunDetail>>;
+  diagnoseFix(options: DiagnoseFixCallOptions, onLog?: LogSink): Promise<CapabilityResult<DiagnoseFixRunDetail>>;
   updates(options: UpdatesOptions, onLog?: LogSink): Promise<CapabilityResult<UpdateReport>>;
   migrate(options: MigrateOptions, onLog?: LogSink): Promise<CapabilityResult<MigrationReport>>;
   export(options: ExportOptions, onLog?: LogSink): Promise<CapabilityResult<ExportRunDetail>>;
@@ -125,6 +148,10 @@ export interface DesktopServices {
   history(options: HistoryOptions, onLog?: LogSink): Promise<CapabilityResult<ChangeHistory>>;
   undo(options: UndoOptions, onLog?: LogSink): Promise<CapabilityResult<UndoRunDetail>>;
   testboot(options: TestBootCommandOptions, onLog?: LogSink): Promise<CapabilityResult<TestBootScreenDetail>>;
+  fit(options: FitCallOptions, onLog?: LogSink): Promise<CapabilityResult<FitRunDetail>>;
+  fitAfterSession(options: FitAfterSessionCallOptions, onLog?: LogSink): Promise<CapabilityResult<AfterSessionReport>>;
+  tune(options: TuneCallOptions, onLog?: LogSink): Promise<CapabilityResult<TuneRunDetail>>;
+  tuneUndoGpu(options: UndoGpuCallOptions, onLog?: LogSink): Promise<CapabilityResult<UndoGpuRunDetail>>;
 }
 
 /** Build the default real port set (pure constructors — no I/O happens here). */
@@ -140,6 +167,7 @@ function defaultPorts(): DesktopPorts {
     exporter: new PackagingExporter(),
     analyser: createMcLogsAnalysisProvider(),
     testBoot: realTestBootPorts(),
+    machine: createMachinePorts(),
   };
 }
 
@@ -279,6 +307,54 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
       return { exitCode, output: output(), ...(data ? { data } : {}) };
     },
 
+    async fit(options, onLog) {
+      const { write, output } = collector(onLog);
+      let detail: FitRunDetail | undefined;
+      const exitCode = await runFit(
+        options,
+        { ...ports.machine, instanceFs: ports.instanceFs, packFormat: ports.packFormat },
+        write,
+        (d) => {
+          detail = d;
+        },
+      );
+      return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
+    },
+
+    async fitAfterSession(options, onLog) {
+      const { write, output } = collector(onLog);
+      let detail: AfterSessionReport | undefined;
+      const exitCode = await runAfterSession(options, { ...ports.machine, instanceFs: ports.instanceFs }, write, (d) => {
+        detail = d;
+      });
+      return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
+    },
+
+    async tune(options, onLog) {
+      const { write, output } = collector(onLog);
+      let detail: TuneRunDetail | undefined;
+      // `apply` goes straight to the guarded seam (instance files) and the recorded graphics
+      // preference (ADR 0012); this layer adds no write path of its own (P4).
+      const exitCode = await runTune(
+        options,
+        { ...ports.machine, instanceFs: ports.instanceFs, packFormat: ports.packFormat },
+        write,
+        (d) => {
+          detail = d;
+        },
+      );
+      return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
+    },
+
+    async tuneUndoGpu(options, onLog) {
+      const { write, output } = collector(onLog);
+      let detail: UndoGpuRunDetail | undefined;
+      const exitCode = await runUndoGpu(options, ports.machine, write, (d) => {
+        detail = d;
+      });
+      return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
+    },
+
     async launch(options, onLog) {
       const { write, output } = collector(onLog);
       let detail: LaunchRunDetail | undefined;
@@ -302,6 +378,32 @@ export function createDesktopServices(overrides: Partial<DesktopPorts> = {}): De
         ports.instanceFs,
         write,
         options.mclogs ? ports.analyser : undefined,
+        (d) => {
+          detail = d;
+        },
+      );
+      return { exitCode, output: output(), ...(detail ? { data: detail } : {}) };
+    },
+
+    async diagnoseFix(options, onLog) {
+      const { write, output } = collector(onLog);
+      const { pick, apply, ...rest } = withTestBoot(options);
+      // The same parser as `--fix`, so the screen and the terminal accept exactly the same choices.
+      const fix = pick === undefined ? 'list' : parseFixChoice(pick);
+      if (fix === null) return { exitCode: 2, output: 'Choose fixes by number (for example 1 or 1,3) or "all".\n' };
+      let detail: DiagnoseFixRunDetail | undefined;
+      const exitCode = await runDiagnoseFix(
+        { ...rest, fix, apply: apply === true },
+        {
+          instanceFs: ports.instanceFs,
+          packFormat: ports.packFormat,
+          provider: ports.provider,
+          transport: ports.transport,
+          launcher: ports.launcher,
+          testBoot: ports.testBoot,
+          machine: ports.machine.machine,
+        },
+        write,
         (d) => {
           detail = d;
         },

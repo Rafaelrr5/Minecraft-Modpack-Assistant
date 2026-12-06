@@ -11,6 +11,7 @@ import {
   type InstanceFs,
   type JarTransport,
   type LoaderVersionProvider,
+  type MachineProbe,
   type ModSourceProvider,
   type PackFormat,
   type RequirementsTarget,
@@ -19,6 +20,7 @@ import {
   assembleBuild,
   applyInstall,
   blockingIssues,
+  capXmxToBudget,
   isBlocked,
   planDownload,
   planInstall,
@@ -35,6 +37,7 @@ import { createOfficialLoaderVersions } from '../../integration/loader-versions/
 import { GuardedInstanceFs } from '../../integration/instance-fs/index.ts';
 import { PackwizFormat } from '../../integration/packwiz/index.ts';
 import { createJarTransport } from '../../integration/download/index.ts';
+import { NodeMachineProbe } from '../../integration/machine/index.ts';
 import { briefFromOptions, type OrchestrateOptions } from './orchestrate.ts';
 import { type GateStep, type TestBootFlags, type TestBootPorts, testBootStep } from './testboot-gate.ts';
 import { realTestBootPorts } from './testboot-ports.ts';
@@ -66,6 +69,11 @@ export interface BuildPorts {
    */
   readonly testBoot?: TestBootPorts;
   readonly transport?: JarTransport;
+  /**
+   * When present, the written `-Xmx` never exceeds what this machine can give (spec 0027 FR-8):
+   * total memory minus the OS reserve and Java's own overhead.
+   */
+  readonly machine?: MachineProbe;
 }
 
 /** Structured outcome for a GUI (spec 0022 FR-2): facts it cannot recover from rendered text. */
@@ -116,10 +124,29 @@ export async function runBuild(
   }
 
   const target: RequirementsTarget = options.side === 'server' ? 'server' : 'client';
-  const report = predictRequirements(result.modpack, {
+  let report = predictRequirements(result.modpack, {
     target,
     flags: { shaders: options.shaders === true, hdTextures: options.hdTextures === true },
   });
+  if (ports.machine && target === 'client') {
+    // Spec 0027 FR-8: never write a heap above what this PC can give.
+    const machine = await ports.machine.read();
+    const cap = capXmxToBudget(report.ram.suggestedXmxMb, machine.totalRamMb);
+    if (cap.capped) {
+      write(
+        `ℹ Memory set to ${cap.xmxMb} MB instead of ${report.ram.suggestedXmxMb} MB: that is the most this PC can give ` +
+          `(see 'mpa fit').${report.ram.minMb > cap.budgetMb ? ` The pack needs at least ${report.ram.minMb} MB, so it may not run here.` : ''}\n`,
+      );
+      report = {
+        ...report,
+        ram: {
+          ...report.ram,
+          suggestedXmxMb: cap.xmxMb,
+          rationale: `${report.ram.rationale} Capped to ${cap.xmxMb} MB, what this PC can give (spec 0027).`,
+        },
+      };
+    }
+  }
 
   const assembled = assembleBuild(result.packState, report, ports.packFormat);
   const artifacts = blocked
@@ -192,6 +219,7 @@ export async function runBuildCli(options: BuildOptions): Promise<number> {
       loaderVersions: createOfficialLoaderVersions(),
       testBoot: realTestBootPorts(),
       transport: createJarTransport(),
+      machine: new NodeMachineProbe({ readGpus: false }),
     },
     (text) => process.stdout.write(text),
   );

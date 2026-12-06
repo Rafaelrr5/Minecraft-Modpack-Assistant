@@ -153,6 +153,64 @@ const WALKTHROUGH = (instancePath: string): string => `(async () => {
       writeish.length + ' write control(s)');
   }
 
+  // ── The two conversations (T-0022-10) ─────────────────────────────────────────────────────────
+  // Discover needs no network and no model, so the harness holds a real conversation: answer each
+  // question through the answer box, confirm the brief, carry it to Resolve. The Assistant is NOT
+  // started — a configured key would make that a real model call; what is asserted is that it
+  // explains what would leave the computer and sends nothing before Start (FR-7 / AC-5).
+  const waitFor = async (predicate, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (predicate()) return true;
+      await sleep(50);
+    }
+    return false;
+  };
+  const askCount = () => document.querySelectorAll('.chat-ask').length;
+  const answerTurn = async (text, nth) => {
+    if (!(await waitFor(() => askCount() >= nth && byText('button', 'Send') !== undefined, 10000))) return false;
+    if (!(await setInput('Your answer', text))) return false;
+    byText('button', 'Send')?.click();
+    await settle();
+    return true;
+  };
+
+  add('navigate to Discover', await nav('Discover'), 'nav');
+  add('Discover starts nothing by itself', document.querySelector('.chat') === null, 'no conversation before Start');
+  byText('button', 'Start')?.click();
+  add('Discover asks, and takes a typed answer',
+    await answerTurn('fabric, 1.21.1, just me, 6gb, exploration, normal', 1), askCount() + ' question(s)');
+  add('Discover asks a follow-up', await answerTurn('none', 2), askCount() + ' question(s)');
+  add('Discover offers the brief for confirmation',
+    await waitFor(() => byText('button', 'Yes, this brief is right') !== undefined, 10000), 'confirm button');
+  byText('button', 'Yes, this brief is right')?.click();
+  add('Discover shows the confirmed brief',
+    await waitFor(() => document.body.textContent.includes('Your brief'), 10000), 'brief rendered');
+  byText('button', 'Use this brief')?.click();
+  await settle();
+  await nav('Resolve mods');
+  const mcLabel = [...document.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith('Minecraft version'));
+  const loaderLabel = [...document.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith('Mod loader'));
+  add('the brief carries its version to Resolve', mcLabel?.querySelector('input')?.value === '1.21.1',
+    mcLabel?.querySelector('input')?.value ?? '(none)');
+  add('the brief carries its loader to Resolve', loaderLabel?.querySelector('select')?.value === 'fabric',
+    loaderLabel?.querySelector('select')?.value ?? '(none)');
+  add('Resolve offers mods that fit the brief',
+    document.body.textContent.includes('Also suggest mods that fit your brief'), 'suggestion option');
+
+  add('navigate to Assistant', await nav('Assistant'), 'nav');
+  const disclosed = await waitFor(() => document.body.textContent.includes('Before you start'), 10000);
+  add('Assistant says what would leave the computer before anything is sent',
+    disclosed && (document.body.textContent.includes('What leaves this computer') ||
+      document.body.textContent.includes('No language model is set up')),
+    disclosed ? 'disclosure shown' : 'no disclosure');
+  add('Assistant sends nothing until Start', document.querySelector('.chat') === null, 'no conversation yet');
+  const startWithModel = [...document.querySelectorAll('.screen button')]
+    .find((b) => b.textContent.trim().startsWith('Start with '));
+  if (startWithModel) {
+    add('a model session needs the acknowledgement first', startWithModel.disabled === true, 'inert until ticked');
+  }
+
   // ── The expert toggle reveals detail rather than changing behaviour ───────────────────────────
   // Checked on a screen that has actually produced a report — the toggle reveals detail *about a
   // result*, so an empty screen would compare two identical empty renders and prove nothing.

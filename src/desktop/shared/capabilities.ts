@@ -47,14 +47,22 @@ export interface Capability {
 /**
  * Every capability the product has, with an honest implementation status.
  *
- * The `implemented` set is everything the GUI can actually drive: the closed beginner loop
- * (Resolve → Build → Install → Launch → Diagnose, plus the read-only Doctor), the read-only
- * maintenance checks, the authoring screens, and the two shipping screens. What remains `planned`
- * is exactly the pair that needs a *conversation* — Discover and Assistant take turns with the user
- * rather than answering one request — and that bidirectional channel is T-0022-10. Until it exists
- * they are listed with the CLI command that works today, never offered as a button.
+ * Every capability now has a real screen: the closed beginner loop (Resolve → Build → Install →
+ * Launch → Diagnose, plus the read-only Doctor), the two conversations (Discover, Assistant — they
+ * take turns with the user over the prompt/reply channel, T-0022-10), the maintenance checks, the
+ * authoring screens and the two shipping screens. The `planned` status stays in the type so a future
+ * capability can be listed honestly — with its working CLI command — before its screen exists.
  */
 export const CAPABILITIES: readonly Capability[] = [
+  // ── The two conversational screens (T-0022-10): turns travel over the prompt/reply channel. ──
+  {
+    id: 'discover',
+    label: 'Discover',
+    group: 'Plan',
+    cli: 'mpa discover',
+    status: 'implemented',
+    blurb: 'Turn an idea for a pack into a concrete brief through a guided conversation.',
+  },
   {
     id: 'resolve',
     label: 'Resolve mods',
@@ -112,6 +120,14 @@ export const CAPABILITIES: readonly Capability[] = [
     blurb: 'Start your pack in the background before a change is kept, to check it still reaches a world.',
   },
   {
+    id: 'fit',
+    label: 'Machine fit',
+    group: 'Maintain',
+    cli: 'mpa fit / mpa tune',
+    status: 'implemented',
+    blurb: 'Check whether a pack runs on this PC, and make safe changes so it runs better.',
+  },
+  {
     id: 'doctor',
     label: 'Doctor',
     group: 'Maintain',
@@ -136,6 +152,14 @@ export const CAPABILITIES: readonly Capability[] = [
     cli: 'mpa kubejs',
     status: 'implemented',
     blurb: 'Generate KubeJS recipe and event scripts, parsed back before they are written.',
+  },
+  {
+    id: 'assistant',
+    label: 'Assistant',
+    group: 'Author',
+    cli: 'mpa assistant',
+    status: 'implemented',
+    blurb: 'Ask questions about your pack and get answers grounded in its real state.',
   },
   {
     id: 'updates',
@@ -170,25 +194,6 @@ export const CAPABILITIES: readonly Capability[] = [
     blurb: 'Cut a versioned release of the pack with its changelog.',
   },
 
-  // ── Not implemented in the GUI yet (T-0022-10: the two conversational screens). ─────────────
-  // Both need the bidirectional prompt/reply channel, not just request/response, so they are
-  // listed with their working CLI command rather than offered as a button that cannot converse.
-  {
-    id: 'discover',
-    label: 'Discover',
-    group: 'Plan',
-    cli: 'mpa discover',
-    status: 'planned',
-    blurb: 'Turn an idea for a pack into a concrete brief through a guided conversation.',
-  },
-  {
-    id: 'assistant',
-    label: 'Assistant',
-    group: 'Author',
-    cli: 'mpa assistant',
-    status: 'planned',
-    blurb: 'Ask questions about your pack and get answers grounded in its real state.',
-  },
 ];
 
 /** The capabilities the GUI actually implements, in registry order. */

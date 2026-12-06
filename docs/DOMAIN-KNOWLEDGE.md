@@ -9,7 +9,7 @@
 > change, new format) → update here first, note date, let dependent specs
 > follow. No source = *unverified* until confirmed.
 >
-> **Last reviewed:** 2026-06-03. Minecraft + ecosystem move fast; re-verify
+> **Last reviewed:** 2026-06-03 (§11 added 2026-12-06). Minecraft + ecosystem move fast; re-verify
 > version-specific claims before trusting them in code.
 
 ---
@@ -324,6 +324,24 @@ authority. [S14]
 > (Phase 4). Per [Constitution P3](../memory/constitution.md#principle-3--validation-discipline),
 > a remediation is proposed, not silently applied.
 
+### 6.4 Applying a fix to the pack
+
+Spec `0030` applies a remediation as a change to the pack. Facts it relies on:
+
+- **Removing a mod from a world that used it loses that mod's content.** A world stores blocks and
+  items by registry name; when the mod is gone, Forge/NeoForge show a *missing registry entries*
+  screen, and continuing strips them: blocks become air, items in inventories and containers vanish,
+  dimensions from the mod stop existing. Putting the mod back afterwards does not restore them — only
+  a world backup does. [S46] [S47] Hence: a removal is never part of "apply all", always carries this
+  warning, and the user is told to back up worlds first.
+- **A mod built for a newer Java than the pack's Minecraft needs is the wrong build, not a Java
+  setting to change.** §2 gives the Java each Minecraft version needs; a class needing a newer Java
+  (class-file major − 44, §6.2) means a build of that mod for the pack's version is the fix.
+  (Derived from §2 and §6.2; no new source.)
+- **Fabric names the replacement itself.** For a wrong-Minecraft-version mod, Fabric's error screen
+  prints `Replace mod 'X' (x) <ver> with any version that is compatible with: minecraft <mc>` (the
+  spike log in §10) — the `0006` resolution question "newest build for this loader + Minecraft".
+
 ---
 
 ## 7. Quests — FTB Quests
@@ -529,6 +547,126 @@ Feeds spec `0029`. Measured on 2026-12-04 (Windows 11, JDK 21, Fabric 1.21.1, lo
 
 ---
 
+## 11. Machine fit & performance tuning
+
+Feeds spec `0027`. Checked 2026-12-05/06 against the sources below; the live readout of the
+development laptop (16 GB, Intel Iris Xe + RTX 3050 4 GB) is in
+[`specs/0027-machine-fit-tuning/evidencias/`](../specs/0027-machine-fit-tuning/evidencias/live-fit-2026-12-06.md).
+
+### 11.1 Memory budget
+
+- **OS reserve 4096 MB.** Windows 11 requires "4 gigabytes (GB) or greater" of memory [S30]. The
+  fit verdict keeps that much for the operating system and never offers it to the game.
+- **Java uses memory outside the heap.** `-Xmx` caps only the Java heap; the JVM also uses native
+  memory for class metadata, threads, compiled code, garbage-collector structures and more, which
+  Native Memory Tracking reports separately [S31]. The budget reserves **1024 MB** for this. That
+  figure is a conservative **v1 choice of this project**, not a measured constant (calibrate later,
+  spec `0027` Q2).
+- **Budget = total − 4096 − 1024 MB.** The suggested `-Xmx` is `min(pack recommendation, budget)`;
+  it is never above the budget (spec `0027` FR-2).
+- **Free memory now.** Node's `os.freemem()` returns "the amount of free system memory"; `os.totalmem()`
+  and `os.availableParallelism()` give total memory and logical processors [S32].
+- **Launchers check free memory at launch.** Prism Launcher (since PR #5249, merged 2026-04) compares
+  the larger of the instance's `MinMemAlloc`/`MaxMemAlloc` with the RAM available right now and, when
+  it is short, shows "Not enough RAM … Continue anyway?" with **No** as the default; answering No stops
+  the launch [S33]. So free memory below the chosen `-Xmx` is always a warning.
+- **Distant Horizons' own memory advice:** "For CPUs with 4-8 cores: try allocating 6-8 GB; for CPUs
+  with 10+ cores: 12-16 GB" (its stutter FAQ) [S41]. The fit uses the lower end (6144 MB) as the
+  recommendation floor when the mod is present, to avoid over-allocation (§9).
+- **Modrinth tags Distant Horizons `optimization`**, so spec `0002`'s heuristic credits it as a
+  performance mod (weight 0). The heavy-feature table (§11.6) is what corrects for it.
+
+### 11.2 Graphics cards on Windows
+
+- `Win32_VideoController.AdapterRAM` is a **`uint32`** in bytes, mapped to the registry's
+  `HardwareInformation.MemorySize` [S35], which the display driver documentation defines as a ULONG
+  [S35]. A 32-bit value cannot hold 4 GB or more: on the development laptop the RTX 3050 (4 GB) reads
+  `4293918720`. Values at or above `0xFFF00000` are therefore treated as **unknown**, never as a size.
+- The display driver also writes **`HardwareInformation.qwMemorySize`** (64-bit) under
+  `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\NNNN`, matched to
+  the adapter by `MatchingDeviceId` [S36]. It is not described in Microsoft's driver page; it is
+  community-documented and was read live on the development laptop (`4294967296` for the RTX 3050;
+  absent for the Intel Iris Xe, whose `AdapterRAM` of 2 GB is memory shared with the system).
+- **Integrated vs dedicated** is decided from the PCI vendor id (`10DE` NVIDIA, `1002` AMD, `8086`
+  Intel [S38]) plus the adapter name: NVIDIA cards are dedicated; Intel graphics are integrated except
+  numbered Arc A/B cards; AMD "RX / Pro / R9 nnn" are dedicated and "Radeon(TM) Graphics", "Vega N
+  Graphics", "Radeon nnnM" are integrated. Anything else is **unknown**. These are naming rules, not a
+  vendor API.
+- Other operating systems: graphics cards are reported unknown (not supported yet). Linux routing
+  would use PRIME environment variables, which Prism's own "use discrete GPU" option sets — not tested
+  (spec `0027` Q1).
+
+### 11.3 Per-program graphics preference (Windows)
+
+- Windows' Settings → System → Display → Graphics page sets a GPU preference per program [S37].
+  The choice is stored per user under **`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`**, one
+  `REG_SZ` value per program, **named by the program's full path with `\` separators**, holding
+  `GpuPreference=1;` (power saving) or `GpuPreference=2;` (high performance) [S37].
+- **Microsoft does not document the format as an API**; the source is a Microsoft-hosted forum answer
+  [S37]. A read-only look at the development laptop's own key (2026-12-06) confirmed the format and
+  showed that Windows stores **other pairs in the same value** (e.g. `AppStatus=4096;GpuPreference=2;`),
+  so a change must keep every other pair and replace only `GpuPreference`.
+- The preference applies when the program starts, so the assistant cannot prove it took effect by
+  reading the value back: the proof is the **next game log's renderer line** (§11.4).
+
+### 11.4 Game-log signals (after-session check)
+
+- **Renderer.** Sodium logs `OpenGL Vendor:`, `OpenGL Renderer:` and `OpenGL Version:` at startup
+  (logger `Sodium-EarlySetup`) [S39]. Forge's early loading screen logs
+  `GL info: <renderer> GL version <version>, <vendor>` [S42]; NeoForge's loading screen logs the same
+  `GL info:` line (e.g. `GL info: NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2 GL version 3.3.0 …`) [S42].
+  A vanilla client logs neither, so without these mods the GPU used is **unknown**.
+- **Timestamps.** The vanilla client log pattern is `[%d{HH:mm:ss}] [%t/%level]: %msg` [S43]; Forge and
+  NeoForge prefix a date (`[06Dec2026 18:00:00.000]`, month name in the system language). Startup time
+  is measured from the first line to `Sound engine started` (a real client; it never appears headless,
+  §10).
+- **Tick lag.** The server thread logs `Can't keep up! Is the server overloaded? Running <n>ms or <n>
+  ticks behind` when ticks fall behind; seen in public logs of vanilla-derived servers and in the
+  spec `0027` problem session (up to 28 s behind) [S44].
+- **Out of memory:** `java.lang.OutOfMemoryError` (§6.2).
+
+### 11.5 Tuning-profile config keys (verified in each mod's source)
+
+| Mod | File (game folder) | Key | Verified in | Source |
+| --- | --- | --- | --- | --- |
+| Distant Horizons | `config/DistantHorizons.toml` | `[client.advanced.graphics.quality] lodChunkRenderDistanceRadius` (min 32, default 256, max 4096 chunks) | 2.4.5b, 3.0.0b, 3.4.0 | [S41] |
+| Distant Horizons | same | `[common.multiThreading] numberOfThreads` (1 … processor threads) | 2.4.5b, 3.0.0b, 3.4.0 | [S41] |
+| Sodium | `config/sodium-options.json` | `performance.use_entity_culling`, `use_fog_occlusion`, `use_block_face_culling` (booleans, default `true`) | 0.5.11 (MC 1.20.1), 0.6.13 (MC 1.21.1) | [S39] |
+| Embeddium | `config/embeddium-options.json` | same three keys (file name is the mod id + `-options.json`) | source branch `20.1` (MC 1.20.1) | [S40] |
+
+- Distant Horizons' table names follow its config classes (`Client.Advanced.Graphics.Quality`,
+  `Common.MultiThreading`); a pack's shipped `DistantHorizons.toml` shows the same tables [S41].
+- Distant Horizons' own thread presets: **Low impact = ceil(25 % of processor threads)**, Balanced 50 %,
+  Aggressive 75 % [S41]. The profile caps threads at the Low-impact value.
+- Sodium/Embeddium write their options with Gson's lower-case-with-underscores naming, which is why the
+  Java field `useEntityCulling` appears as `use_entity_culling` [S39][S40].
+- **Version gating rule:** a setting is changed only when the mod's own file already contains that exact
+  key with a value of the expected type; a missing key is "not applicable" and never added.
+
+### 11.6 Heavy features
+
+| Kind | Mods (Modrinth slug) | Cost recorded | Source |
+| --- | --- | --- | --- |
+| Far terrain | Distant Horizons (`distanthorizons`), Voxy (`voxy`) | processor + graphics card; DH memory advice 6–8 GB (§11.1) | [S41], [S45] |
+| Shader loader | Iris (`iris`), Oculus (`oculus`) | graphics card and its memory (§9) | [S24], [S45] |
+| Physics | Valkyrien Skies (`valkyrien-skies`) | processor (not quantified) | [S45] |
+| Audio ray tracing | Sound Physics Remastered (`sound-physics-remastered`) | processor (its changelog records sound-bounce cost fixes; not quantified) | [S45] |
+| Dense worldgen | Terralith (`terralith`), Tectonic (`tectonic`) | processor during generation (not quantified; worldgen weight in §9.1) | [S22], [S45] |
+
+A cost no source quantifies is shown without a number. The table lives in
+`src/core/fit/heavy-features.ts`; update both together.
+
+### 11.7 Prism Launcher writes instance settings back
+
+Prism keeps each instance's `instance.cfg` in memory. When the game stops,
+`BaseInstance::setRunning(false)` updates `totalTimePlayed`/`lastTimePlayed`, and every setting change
+makes `INISettingsObject` save the **whole file from memory** [S34] — so an edit made while Prism runs
+is overwritten. The per-instance Java path is `JavaPath`, used only when `OverrideJavaLocation=true`;
+memory is `MaxMemAlloc`/`MinMemAlloc` under `OverrideMemory=true` [S34] (§8.1). Prism's program is
+named `prismlauncher` (`prismlauncher.exe` on Windows) [S34].
+
+---
+
 ## Sources
 
 > Links = research trail. Per the maintenance note, **re-verify
@@ -563,3 +701,21 @@ Feeds spec `0029`. Measured on 2026-12-04 (Windows 11, JDK 21, Fabric 1.21.1, lo
 - **[S27]** HeadlessMC (MIT) — <https://github.com/headlesshq/headlessmc> · releases <https://github.com/headlesshq/headlessmc/releases>
 - **[S28]** mc-runtime-test (MIT) — <https://github.com/headlesshq/mc-runtime-test-mod>
 - **[S29]** Fabric Loader `SystemProperties.java` — `fabric.noGui`: "whether to disable the swing gui popup when error occurred" — <https://github.com/FabricMC/fabric-loader/blob/master/src/main/java/net/fabricmc/loader/impl/util/SystemProperties.java>
+- **[S30]** Microsoft — Windows 11 requirements ("Memory: 4 gigabytes (GB) or greater"): <https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements>
+- **[S31]** Oracle — Native Memory Tracking (JVM memory outside the Java heap): <https://docs.oracle.com/en/java/javase/21/vm/native-memory-tracking.html>
+- **[S32]** Node.js — `os.totalmem()`, `os.freemem()`, `os.availableParallelism()`: <https://nodejs.org/api/os.html>
+- **[S33]** Prism Launcher — PR #5249 "Warn user on launch if there is not enough available RAM" (`launcher/minecraft/launch/EnsureAvailableMemory.cpp`, merged 2026-04): <https://github.com/PrismLauncher/PrismLauncher/pull/5249>; PR #436 "Validate maximum memory allocation": <https://github.com/PrismLauncher/PrismLauncher/pull/436>
+- **[S34]** Prism Launcher source (develop, read 2026-12-06): `launcher/BaseInstance.cpp` (`setRunning`), `launcher/settings/INISettingsObject.cpp` (`changeSetting` → `doSave`), `launcher/minecraft/MinecraftInstance.cpp` (`OverrideJavaLocation`/`JavaPath`, `OverrideMemory`/`MaxMemAlloc`), `CMakeLists.txt` (`Launcher_APP_BINARY_NAME "prismlauncher"`): <https://github.com/PrismLauncher/PrismLauncher>
+- **[S35]** Microsoft — `Win32_VideoController` (`AdapterRAM`: uint32, MappingStrings `HardwareInformation.MemorySize`): <https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-videocontroller>; "Registering Hardware Information" (MemorySize is a ULONG): <https://learn.microsoft.com/en-us/windows-hardware/drivers/display/registering-hardware-information>
+- **[S36]** `HardwareInformation.qwMemorySize` (64-bit video memory in the display class key) — community documentation: <https://superuser.com/questions/1461858/fetch-correct-vram-for-gpu-via-command-line-on-windows> · <https://stackoverflow.com/questions/68274009/wmi-win32-videocontroller-ram-4gb-limit>; read live on the development laptop (spec `0027` evidencias).
+- **[S37]** Per-program graphics preference — Microsoft-hosted forum answer giving `HKEY_USERS\<user>\Software\Microsoft\DirectX\UserGpuPreferences`, value = full program path, `"GpuPreference=1;"` / `"GpuPreference=2;"`: <https://learn.microsoft.com/en-us/archive/msdn-technet-forums/faaa3a92-ed9a-4878-82b9-a43e175cc6e4>; DirectX blog on the Graphics settings page: <https://devblogs.microsoft.com/directx/navigating-the-redesigned-graphics-settings-page>; value format with extra pairs observed read-only on the development laptop (2026-12-06).
+- **[S38]** PCI ID repository — vendors `10de` NVIDIA, `1002` AMD/ATI, `8086` Intel: <https://pci-ids.ucw.cz/>
+- **[S39]** Sodium — `SodiumGameOptions.java` at tags `mc1.20.1-0.5.11` and `mc1.21.1-0.6.13` (file `sodium-options.json`, `PerformanceSettings`, Gson `LOWER_CASE_WITH_UNDERSCORES`): <https://github.com/CaffeineMC/sodium>; renderer log lines, commit 602442a "Log information about the render device on startup": <https://github.com/CaffeineMC/sodium/commit/602442ac10738eb50d57a571bafdb3766d08cb86>
+- **[S40]** Embeddium — `forge/src/main/java/me/jellysquid/mods/sodium/client/gui/SodiumGameOptions.java` on branch `20.1` (file `MODID + "-options.json"`, `MODID = "embeddium"`): <https://github.com/FiniteReality/embeddium/tree/20.1>
+- **[S41]** Distant Horizons — core `Config.java` at tags 2.4.5b, 3.0.0b, 3.4.0 and `ThreadPresetConfigEventHandler.java` (3.4.0): <https://gitlab.com/distant-horizons-team/distant-horizons-core>; FAQ on its Modrinth page ("My game is stuttering": RAM advice, lower CPU load): <https://modrinth.com/mod/distanthorizons>; a shipped pack config showing the TOML tables: <https://github.com/TerraFirmaGreg-Team/Modpack-Modern/blob/dev/config/DistantHorizons.toml>
+- **[S42]** Forge early display — `fmlearlydisplay/.../DisplayWindow.java` (1.20.1) logs `GL info: … GL version …, …`: <https://github.com/MinecraftForge/MinecraftForge/blob/1.20.1/fmlearlydisplay/src/main/java/net/minecraftforge/fml/earlydisplay/DisplayWindow.java>; NeoForge `LoadingScreenRenderer` line in a public log: <https://gist.github.com/2222BUG/bf203ee90014c9a86e75d5ac79baceeb>
+- **[S43]** Mojang client log configuration `client-1.12.xml` (pattern `[%d{HH:mm:ss}] [%t/%level]: %msg%n`): <https://launcher.mojang.com/v1/objects/ef4f57b922df243d0cef096efe808c72db042149/client-1.12.xml>
+- **[S44]** "Can't keep up! Is the server overloaded? Running …ms or … ticks behind" in public logs: <https://github.com/PaperMC/Paper/issues/3103> · <https://github.com/AztechMC/Modern-Industrialization/issues/1099>
+- **[S45]** Modrinth project pages (descriptions/categories, read 2026-12-06): Iris <https://modrinth.com/mod/iris>, Oculus <https://modrinth.com/mod/oculus>, Voxy <https://modrinth.com/mod/voxy>, Valkyrien Skies <https://modrinth.com/mod/valkyrien-skies>, Sound Physics Remastered <https://modrinth.com/mod/sound-physics-remastered>, Terralith <https://modrinth.com/mod/terralith>, Tectonic <https://modrinth.com/mod/tectonic>
+- **[S46]** Removing mods from a modded world — missing registry entries, blocks become air, items vanish, irreversible once accepted: <https://mc-node.net/blog/en/update-modpack-without-losing-world> (community guide; matches Forge/NeoForge behaviour, re-verify per loader)
+- **[S47]** "How to safely remove a mod from an existing Minecraft world" — <https://jaakoby.github.io/guides/removing-a-mod-from-an-existing-world.html> and <https://jaakoby.github.io/fix/registry-remap.html> (community guide)

@@ -34,9 +34,9 @@ real step, not a deflection.
 
 - **The CLI** on **Windows, macOS and Linux** with **Node.js ≥ 22.18**. This is the primary,
   stable surface and gets the most attention.
-- **The desktop app** on **Windows x64**, as an **alpha**. Twelve of the fourteen capabilities
-  have a real screen; Discover and Assistant have none and point you at the CLI. Bug reports
-  are welcome, but "Discover and Assistant are not built yet" is expected rather than a defect.
+- **The desktop app** on **Windows x64**, as an **alpha**. All seventeen capabilities have a real
+  screen. Discover and Assistant, the two conversation screens, are the newest; bug reports on
+  them are especially welcome.
 - **Modrinth** as the mod source. It is the only implemented catalog.
 
 ## What is not supported

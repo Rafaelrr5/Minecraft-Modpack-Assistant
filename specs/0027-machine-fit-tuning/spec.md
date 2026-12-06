@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Spec ID** | `0027` |
-| **Status** | `draft` |
+| **Status** | `in-progress` (code, tests and the live CLI checks are done; two live checks wait for a time the GUI and the game may run — see §11) |
 | **Roadmap phase** | Phase 4 — Build, Launch & Crash Diagnosis (sizing at handoff) + Phase 6 — Updates & Maintenance (tuning an existing instance) |
 | **Author / date** | Project owner + Claude · 2026-12-04 |
 | **Related specs** | Extends `0002` (requirements are predicted from the pack alone; this adds the user's machine). Feeds `0008`/`0025` (the `-Xmx` written into the launch profile and into Prism's `instance.cfg`). Reuses `0010` (log reading) and `0003` (guarded `InstanceFs`, dry-run, backup). |
@@ -68,24 +68,57 @@ to the player's own hardware, and no launcher combines it with dry-run and undo.
   budget is total RAM minus a documented OS/launcher reserve. The system MUST NOT suggest an
   `-Xmx` above that budget, and MUST warn when free RAM is below the chosen `-Xmx` (launchers refuse
   to start).
+  *(Amended at planning, 2026-12-05:)* budget = total − 4096 MB OS reserve − 1024 MB Java overhead
+  outside the heap (DOMAIN-KNOWLEDGE §11.1); suggested `-Xmx` = min(recommendation, budget);
+  `fits` needs free memory ≥ suggested `-Xmx` + the overhead now. When the pack's memory need is not
+  known (no `-Xmx` set, no `--xmx`, no mod list) the verdict is a fourth, explicit `unknown` with the
+  budget shown, never a guess. Prism Launcher does not refuse outright: it stops with "Not enough
+  RAM" unless the player chooses to continue (§11.1 [S33]); the warning says exactly that.
 - **FR-3 Heavy-feature detection**: known costly mods (far-terrain renderers, shader loaders,
   physics, audio ray tracing, dense worldgen) are detected from the mod set and each carries its
   cost (RAM, CPU, GPU/VRAM). A shader loader in the pack MUST trigger the GPU note even without the
   user's flag.
+  *(Amended at planning, 2026-12-05:)* costs are recorded only where a source quantifies them
+  (Distant Horizons' own 6–8 GB advice); other entries name what they load (processor/graphics card)
+  without a number (DOMAIN-KNOWLEDGE §11.6).
 - **FR-4 GPU routing**: on a machine with an integrated and a dedicated GPU, the system MUST tell
   which GPU the game **actually used** (from the last log), whether the OS routes the launcher's Java
   to the dedicated GPU, and offer the fix. The fix MUST be verified **by effect** (the Java that
   launches the game reports the dedicated GPU), not by the write succeeding.
+  *(Amended at planning, 2026-12-05:)* a hidden OpenGL probe would mean shipping native code or
+  starting Java with LWJGL outside the game, against "the core never launches the game" (§6). The
+  effect is therefore confirmed from the **next game session's log** (the renderer line, FR-7): until
+  a session shows the dedicated card the state reads **"set, not confirmed yet"**, never "verified".
+  The renderer is only known when the pack logs it (Sodium, or Forge/NeoForge's loading screen,
+  §11.4); otherwise it is reported unknown. The preference lives outside the instance, so it is
+  written through its own port with its own record and exact undo (`mpa tune --undo-gpu`) —
+  [ADR 0012](../../docs/decisions/0012-gpu-preference-write-outside-instance.md).
 - **FR-5 Tuning profiles as data**: per-mod safe adjustments (e.g. far-terrain distance, threads,
   ambient occlusion; optimizer culling toggles back on; render distance) live in versioned data
   files that contributors can update without touching code, each with the reason and the source.
+  *(Amended at planning, 2026-12-05:)* the data files are data-only modules
+  (`src/core/fit/tuning-profiles.ts`, `heavy-features.ts`, as `0029`'s `untestable-mods.ts`), each key
+  verified in the mod's source at named versions (DOMAIN-KNOWLEDGE §11.5). A setting is changed only
+  when the mod's own file already holds that exact key with a value of the expected type; a missing
+  key is "not applicable" and never added. First profiles: Distant Horizons (far-terrain distance,
+  worker threads), Sodium and Embeddium (the three culling switches back on). Ambient occlusion and
+  vanilla render distance have no profile yet (no case needs them; add as data later).
 - **FR-6 Safe apply**: every change goes through the guarded `InstanceFs`, **dry-run by default**,
   with a backup and one-step undo that restores files byte-for-byte. The system MUST refuse to write
   a launcher's instance settings while that launcher is running (Prism rewrites `instance.cfg` from
   memory on exit).
+  *(Amended at planning, 2026-12-05:)* the one exception to "through the guarded `InstanceFs`" is the
+  Windows graphics preference (ADR 0012). The refusal covers any apply into a Prism instance (memory
+  and mod config files alike), and a running-program check that cannot run counts as "running".
 - **FR-7 After-session check**: read the next `latest.log` and report GPU used, startup time,
   tick-lag events and out-of-memory, compared with the session before the change.
+  *(Amended at planning, 2026-12-05:)* the "session before" is stored with the tuning change
+  (`.mpa-fit/session-before.json`, with the log's SHA-256), so it is undone with it and a log that has
+  not changed since reads "no new game session yet".
 - **FR-8** Output MUST be machine-readable (the `-Xmx` feeds `0008`/`0025`) and human-readable.
+  *(Amended at planning, 2026-12-05:)* `build` caps the `-Xmx` it writes into `mpa-launch.json` at the
+  budget of the machine it runs on; `launchable` copies that profile into Prism's `instance.cfg`
+  unchanged; an existing instance above the budget is lowered by `tune`.
 
 ## 6. Non-functional requirements
 
@@ -109,6 +142,8 @@ to the player's own hardware, and no launcher combines it with dry-run and undo.
 - **AC-2** Given a log whose renderer is an integrated GPU on a machine with a dedicated one, the
   report flags it and offers the routing fix. With a malformed or missing OS preference the fix
   rewrites it, and the post-fix probe reports the dedicated GPU.
+  *(Amended at planning, 2026-12-05:)* "the post-fix probe" is the next game session's log (FR-4);
+  until it shows the dedicated card the state is "set, not confirmed yet".
 - **AC-3** Given a far-terrain mod at 128-chunk radius on 6 threads, the tuning plan proposes the
   profile's values with the reason. In dry-run, zero bytes change on disk.
 - **AC-4** Apply creates a backup, and undo restores every touched file byte-for-byte.
@@ -120,13 +155,31 @@ to the player's own hardware, and no launcher combines it with dry-run and undo.
 Driver updates, overclocking, Windows power plans or security features (VBS), closing the user's
 apps for them, in-game FPS capture, server-side hosting sizes (already `0002` FR-7).
 
-## 10. Open questions
+## 10. Open questions — resolved at planning (2026-12-05)
 
-- Linux/macOS GPU routing (PRIME env vars on Linux, which Prism's own "use discrete GPU" option
-  sets). Not tested.
-- Calibrating the OS reserve and the heavy-feature costs against real packs. One data point so far:
-  the pack authors' own figures (8 GB, 10 GB with far terrain) versus a 16 GB machine.
-- Whether tuning profiles should also ship as pack-author overrides (`0024`) or stay user-side only.
+- **Linux/macOS GPU routing** — not built. Graphics cards read as unknown there and routing says
+  "not supported on this system yet" (§6). Revisit with a tester on Linux (PRIME variables).
+- **Calibration** — the OS reserve (4096 MB, Windows 11's own minimum) and the Java overhead
+  (1024 MB, a conservative v1 figure) are documented constants in `src/core/fit/fit.ts` and
+  DOMAIN-KNOWLEDGE §11.1; heavy-feature costs carry numbers only where the mod's own docs give one.
+  Still one real data point; recalibrate when more sessions are recorded.
+- **Pack-author overrides** — user-side only. `tune` changes the user's copy; a pack author's
+  shipped configs (`0024` overrides) are never edited, which keeps user story 4.
+
+## 11. Verification (2026-12-06)
+
+| AC | Evidence |
+| --- | --- |
+| AC-1 | `src/core/fit/fit.test.ts` (16 GB / 3.5 GB free / 10 GB) and the live read-only run in [`evidencias/live-fit-2026-12-06.md`](./evidencias/live-fit-2026-12-06.md) (16 GB, 2.8 GB free at the time) |
+| AC-2 | core + command tests (malformed value rewritten, "set, not confirmed yet", confirmed by the next log, exact undo); live round-trip on a throwaway registry key, deleted afterwards (evidencias) |
+| AC-3 | `src/cli/commands/fit.test.ts` (128 → 64 chunks, 6 → 2 threads, every file's SHA-256 unchanged) and the live preview (evidencias) |
+| AC-4 | command test and live run: apply, then `mpa undo`, every file byte-identical (evidencias) |
+| AC-5 | command and desktop-service tests (Prism running, and "could not check", both refuse with nothing written) |
+| AC-6 | core and command tests (Iris in the pack, no `shaders` flag → GPU note) and the live run |
+
+Not yet done (why the status is `in-progress`): confirming the graphics-card fix on a **real** game
+session (the live check used a written log line), and a screenshot/smoke run of the desktop Machine
+fit screen — both need the game or the GUI to run, which was not allowed during this change.
 
 ## Constitution Gate
 
@@ -136,7 +189,7 @@ apps for them, in-game FPS capture, server-side hosting sizes (already `0002` FR
 | 2 | Module-first, CLI-first, UI-agnostic core | Pass | Verdict and plan are pure core. Probing is behind a port. |
 | 3 | Validation discipline | Pass | GPU fix verified by effect. Undo proven byte-for-byte. |
 | 4 | User-data safety (backup/consent/dry-run) | Pass | Dry-run default, backup, undo, refuse while the launcher runs. |
-| 5 | Sourced & version-pinned domain knowledge | Open | Tuning profiles and heap reserve need sources in `DOMAIN-KNOWLEDGE.md` at plan time. |
+| 5 | Sourced & version-pinned domain knowledge | Pass | Closed at planning: heap reserve, launcher memory check, GPU memory readout, graphics preference format, log lines, heavy-feature costs and every tuning key (with mod versions) are sourced in DOMAIN-KNOWLEDGE §11 [S30]–[S45]. |
 | 6 | Provider-agnostic & licensing-aware | Pass | No catalog access. Touches only the user's local copy. |
 | 7 | Declarative, reproducible pack state | Pass | Tuning is user-side. The pinned pack state is unchanged. |
 | 8 | Dual-audience progressive disclosure | Pass | One-line verdict, expandable evidence. |

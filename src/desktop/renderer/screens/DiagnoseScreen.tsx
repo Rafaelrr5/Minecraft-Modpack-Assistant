@@ -2,8 +2,9 @@
  * Diagnose screen (spec 0022, T-0022-09 / AC-6) — step 5: read the crash report and log from the
  * instance and explain, in plain language, what went wrong and what to do about it.
  *
- * Read-only by construction: the core reads through the guarded `InstanceFs` and writes nothing
- * (Constitution P4), so this screen has no confirmation gate. The one network action — the mclo.gs
+ * The diagnosis itself is read-only: the core reads through the guarded `InstanceFs` and writes
+ * nothing (Constitution P4). Fixing is a separate, explicit step (spec 0030): the fix panel below
+ * the findings previews a fix and changes the pack only after a confirm and a test boot. The one network action — the mclo.gs
  * second opinion — is opt-in and off by default, and the checkbox says plainly that ticking it
  * sends the log off the machine (FR-7's disclosure principle applied to the log, not just to LLM
  * prompts).
@@ -15,6 +16,7 @@ import { useEffect, useState } from 'react';
 import type { CapabilityResult, DiagnoseRunDetail } from '../../shared/ipc-contract.ts';
 import { LogStream } from '../components/LogStream.tsx';
 import { Outcome } from '../components/Outcome.tsx';
+import { CrashFixPanel } from '../components/CrashFixPanel.tsx';
 import { useWorkflow } from '../workflow.ts';
 
 export interface DiagnoseScreenProps {
@@ -79,7 +81,7 @@ export function DiagnoseScreen({ expert }: DiagnoseScreenProps): JSX.Element {
         <h1>Explain a crash</h1>
         <p className="muted">
           Step 5 of 5. Read the crash report and log from your instance and say what went wrong.
-          This only reads files — it never changes your instance.
+          Reading never changes your instance; a fix is applied only when you confirm it.
         </p>
       </header>
 
@@ -176,6 +178,12 @@ export function DiagnoseScreen({ expert }: DiagnoseScreenProps): JSX.Element {
               ))}
             </ol>
           </section>
+          <CrashFixPanel
+            instancePath={workflow.instancePath}
+            crashPath={crashPath}
+            expert={expert}
+            categoryLabel={CATEGORY_LABEL}
+          />
         </>
       )}
 

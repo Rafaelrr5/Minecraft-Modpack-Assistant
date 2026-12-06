@@ -10,6 +10,8 @@ import type { DiagnosisReport } from './types.ts';
 
 export interface RenderOptions {
   readonly json?: boolean;
+  /** `false` when the diagnosis is the first step of a fix, so "nothing was changed" would be false (spec 0030). */
+  readonly readOnlyNote?: boolean;
 }
 
 export function renderDiagnosis(report: DiagnosisReport, options: RenderOptions = {}): string {
@@ -58,6 +60,6 @@ export function renderDiagnosis(report: DiagnosisReport, options: RenderOptions 
     }
   }
 
-  lines.push('', '  Nothing was changed — this is a read-only diagnosis (Constitution P4).');
+  if (options.readOnlyNote !== false) lines.push('', '  Nothing was changed — this is a read-only diagnosis (Constitution P4).');
   return `${lines.join('\n')}\n`;
 }

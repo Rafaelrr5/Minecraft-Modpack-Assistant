@@ -27,12 +27,14 @@ const CLICK_NAV = (label: string): string => `(async () => {
 
 /** The navigation labels to capture, in lifecycle order. */
 const SCREENS: readonly string[] = [
+  'Discover',
   'Resolve mods',
   'Build instance',
   'Install jars',
   'Launch',
   'Diagnose crash',
   'Doctor',
+  'Assistant',
 ];
 
 /** Visit each screen and write a PNG per screen. Returns false if any capture failed. */

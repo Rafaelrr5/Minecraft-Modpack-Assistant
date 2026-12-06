@@ -28,7 +28,9 @@ Commands:
                     Modrinth App) so you can actually play it: generates the launcher's own
                     instance with the pinned loader, Java and memory, and tells you what to
                     click. Dry-run by default; writes only with --apply.
-  diagnose          Read a crash report / log and explain what broke, with fixes — read-only.
+  diagnose          Read a crash report / log and explain what broke (read-only).
+                    With --fix it lists numbered fixes to the pack; --fix <n|all> --apply
+                    applies them after a test boot (undo with 'undo').
   quests            Generate validated FTB Quests (SNBT) from a structured --def file, or
                     draft one from a plain-language --describe. Dry-run by default; writes
                     only with --apply (backup taken first).
@@ -43,6 +45,12 @@ Commands:
                     Dry-run by default; writes to --out only with --apply.
   release           Generate a changelog (vs a baseline) and bundle it with the
                     export into one shareable archive. Dry-run by default.
+  fit               Will this pack run on this PC? Reads memory, processor and graphics cards,
+                    and answers fits / fits if you close other programs / does not fit, with
+                    the arithmetic — read-only. --after-session reads the last game session.
+  tune              Safe settings changes so a pack runs better (memory, heavy mods' settings,
+                    and with --gpu the graphics card Java uses). Dry-run by default; writes
+                    only with --apply (backup first; undo with 'mpa undo' / --undo-gpu).
   history           List every change the assistant made to a pack, newest first — read-only.
   undo              Put a pack back exactly as it was before a change (the newest by default).
                     Preview by default; writes only with --apply (and is itself undoable).
@@ -115,6 +123,25 @@ Options for 'testboot':
   --time-limit <s>  Set the test-boot time limit (0 = automatic).
   --clear-cache     Remove every test-boot download and test area.
 
+Options for 'fit':
+  --instance <dir>  The pack to check: a Prism Launcher instance or a built game folder.
+  --loader/--mc/--mods  Or size a mod list before installing it (reads the mod catalog).
+  --xmx <MB>        The pack's memory need, when you know it (e.g. the pack author's number).
+  --java <path>     The java.exe/javaw.exe the launcher uses (for the graphics-card check).
+  --shaders         Tell the check the pack runs shaders.
+  --after-session   Read the last game session's log (graphics card used, startup time,
+                    "Can't keep up" lag, out of memory) and compare it with the one before 'tune'.
+  --json            Output the report as JSON.
+
+Options for 'tune':
+  --instance <dir>  The pack to tune (required).
+  --gpu             Also ask Windows to run the launcher's Java on the separate graphics card.
+  --java <path>     The java.exe/javaw.exe the launcher uses (read from Prism when it is set there).
+  --apply           Make the changes (otherwise a preview). Refused while Prism Launcher runs.
+  --undo-gpu        Put the last graphics-card change back exactly (preview; --apply to do it,
+                    --force if the setting changed since).
+  --json            Output the plan/result as JSON.
+
 Options for 'history':
   --instance <dir>  The pack whose changes to list (required).
   --json            Output the history as JSON.
@@ -151,6 +178,14 @@ Options for 'diagnose':
   --loader <name>   Loader family: neoforge | forge | fabric | quilt.
   --mclogs          Also fetch a mclo.gs second opinion (opt-in; sends the log off-machine).
   --json            Output the diagnosis as JSON (for scripting / experts).
+  --fix [n|n,m|all] Fix the pack (spec 0030). Alone: list numbered fixes. With numbers or
+                    'all': preview them ('all' never includes removing a mod — choose a
+                    removal by its number). Nothing is written without --apply.
+  --apply           Apply the chosen fixes: pack files, launch settings and verified jars
+                    change together, after a test boot; recorded so 'undo' takes it back.
+  --no-test-boot    With --apply: skip the test boot for this fix.
+  --keep-anyway     With --apply: keep the fix even if the test boot fails.
+  --test-time-limit <seconds>  With --apply: time limit for this test boot.
 
 Options for 'quests':
   --instance <dir>  Where to write the quests (required).

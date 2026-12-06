@@ -9,7 +9,7 @@ import { remediationFor } from '../remediation.ts';
 import { scan } from './_shared.ts';
 
 /** Class-file major → Java major (JVMS: major − 44). Returns `undefined` outside the known range. */
-function javaFromClassfile(classfileMajor: number): number | undefined {
+export function javaFromClassfile(classfileMajor: number): number | undefined {
   const java = classfileMajor - 44;
   return java >= 8 && java <= 25 ? java : undefined;
 }

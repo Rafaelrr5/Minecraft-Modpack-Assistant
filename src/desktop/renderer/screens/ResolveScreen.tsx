@@ -28,12 +28,16 @@ export function ResolveScreen({ expert }: ResolveScreenProps): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<OrchestrateResultData | null>(null);
   const [output, setOutput] = useState('');
+  // A brief confirmed on Discover/Assistant lets the resolve suggest mods that fit it (spec 0001 → 0006).
+  const hasBrief = workflow.briefTheme !== '';
+  const [suggest, setSuggest] = useState(hasBrief);
+  const useSuggest = hasBrief && suggest;
 
   const modList = workflow.include
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const canRun = modList.length > 0 && !busy;
+  const canRun = (modList.length > 0 || useSuggest) && !busy;
 
   const run = async (): Promise<void> => {
     setBusy(true);
@@ -47,10 +51,23 @@ export function ResolveScreen({ expert }: ResolveScreenProps): JSX.Element {
         requirements: true,
         preflight: true,
         ...(workflow.instancePath.trim() !== '' ? { instancePath: workflow.instancePath } : {}),
+        ...(useSuggest
+          ? {
+              recommend: true,
+              theme: workflow.briefTheme,
+              ...(workflow.briefPlaystyle !== '' ? { playstyle: workflow.briefPlaystyle } : {}),
+            }
+          : {}),
       };
       const result = await window.mpa.orchestrate(options);
       setOutput(result.output);
       setData(result.data ?? null);
+      if (useSuggest && result.data) {
+        // Write the suggested picks into the mod list, so Build pins exactly the set shown here.
+        const picked = result.data.modpack.mods.filter((m) => m.origin === 'requested').map((m) => m.mod.slug);
+        workflow.set({ include: picked.join(', ') });
+        setSuggest(false);
+      }
       if (result.exitCode === 0) workflow.complete('resolve');
       else workflow.uncomplete('resolve');
     } catch (cause) {
@@ -106,6 +123,13 @@ export function ResolveScreen({ expert }: ResolveScreenProps): JSX.Element {
             placeholder="sodium, lithium, jei"
           />
         </label>
+        {hasBrief && (
+          <label className="inline span-2">
+            <input type="checkbox" checked={suggest} onChange={(e) => setSuggest(e.target.checked)} />
+            Also suggest mods that fit your brief ({workflow.briefTheme}
+            {workflow.briefPlaystyle !== '' ? `, ${workflow.briefPlaystyle}` : ''})
+          </label>
+        )}
         <label className="span-2">
           Instance folder (optional here, required from Build on)
           <input
@@ -125,7 +149,9 @@ export function ResolveScreen({ expert }: ResolveScreenProps): JSX.Element {
           {busy ? 'Resolving…' : 'Resolve'}
         </button>
       </div>
-      {modList.length === 0 && <p className="hint">Add at least one mod to resolve.</p>}
+      {modList.length === 0 && !useSuggest && (
+        <p className="hint">Add at least one mod to resolve{hasBrief ? ', or tick the suggestion box' : ''}.</p>
+      )}
 
       {error !== null && (
         <Outcome

@@ -49,7 +49,15 @@ export type GuardResult =
   | { readonly ok: false; readonly reason: string };
 
 interface FieldSpec {
-  readonly kind: 'string' | 'text' | 'boolean' | 'integer' | 'stringArray' | 'enum' | 'questDefinition';
+  readonly kind:
+    | 'string'
+    | 'text'
+    | 'boolean'
+    | 'integer'
+    | 'stringArray'
+    | 'enum'
+    | 'questDefinition'
+    | 'sessionId';
   readonly required?: boolean;
   readonly values?: readonly string[];
 }
@@ -61,6 +69,9 @@ const bool = (): FieldSpec => ({ kind: 'boolean' });
 const int = (): FieldSpec => ({ kind: 'integer' });
 const strArray = (required = false): FieldSpec => ({ kind: 'stringArray', required });
 const oneOf = (values: readonly string[], required = false): FieldSpec => ({ kind: 'enum', values, required });
+/** A conversation id chosen by the renderer (spec 0022 T-0022-10): short, plain characters only. */
+const sessionId = (): FieldSpec => ({ kind: 'sessionId', required: true });
+const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -105,6 +116,11 @@ function validateField(value: unknown, spec: FieldSpec, where: string): GuardFie
       return { ok: true, value };
     case 'questDefinition':
       return validateDefinition(value, 'chapters', where);
+    case 'sessionId':
+      if (typeof value !== 'string' || !SESSION_ID.test(value)) {
+        return fail(`${where} must be 1-64 letters, digits, "-" or "_", got ${describe(value)}`);
+      }
+      return { ok: true, value };
   }
 }
 
@@ -214,6 +230,12 @@ const TESTBOOT: ObjectSchema = {
 
 const HISTORY: ObjectSchema = { instancePath: str(true), json: bool() };
 
+/** Machine fit (spec 0027): an instance folder or a memory figure; never a catalog lookup. */
+const FIT: ObjectSchema = { instancePath: str(), xmxMb: int(), javaPath: str(), shaders: bool() };
+const FIT_AFTER_SESSION: ObjectSchema = { instancePath: str(true), javaPath: str() };
+const TUNE: ObjectSchema = { instancePath: str(true), javaPath: str(), gpu: bool(), apply: bool() };
+const TUNE_UNDO_GPU: ObjectSchema = { apply: bool(), force: bool() };
+
 const UNDO: ObjectSchema = { instancePath: str(true), id: str(), apply: bool(), force: bool(), json: bool() };
 
 const LAUNCH: ObjectSchema = {
@@ -231,6 +253,18 @@ const DIAGNOSE: ObjectSchema = {
   json: bool(),
   minecraft: str(),
   loader: oneOf(LOADERS),
+};
+
+/** `diagnose --fix` (spec 0030): read-only unless `apply`; `pick` is checked again by the CLI parser. */
+const DIAGNOSE_FIX: ObjectSchema = {
+  instancePath: str(true),
+  crashPath: str(),
+  logPath: str(),
+  minecraft: str(),
+  loader: oneOf(LOADERS),
+  pick: str(),
+  apply: bool(),
+  ...TEST_BOOT_FLAGS,
 };
 
 const UPDATES: ObjectSchema = {
@@ -271,6 +305,11 @@ const KUBEJS_OPTIONS: ObjectSchema = {
   ...TEST_BOOT_FLAGS,
 };
 
+/** Conversations (spec 0022 T-0022-10, specs 0001/0017): the id their turns are keyed by + options. */
+const DISCOVER: ObjectSchema = { sessionId: sessionId(), audienceLevel: oneOf(['beginner', 'expert']) };
+const ASSISTANT: ObjectSchema = { sessionId: sessionId(), expert: bool(), instancePath: str(), noLlm: bool() };
+const SESSION_CANCEL: ObjectSchema = { sessionId: sessionId() };
+
 type ArgSpec =
   | { readonly kind: 'object'; readonly schema: ObjectSchema; readonly optional?: boolean }
   | { readonly kind: 'text' }
@@ -284,6 +323,7 @@ const CHANNEL_ARGS: Readonly<Record<IpcChannel, readonly ArgSpec[]>> = {
   [IPC.install]: [{ kind: 'object', schema: INSTALL }],
   [IPC.launch]: [{ kind: 'object', schema: LAUNCH }],
   [IPC.diagnose]: [{ kind: 'object', schema: DIAGNOSE }],
+  [IPC.diagnoseFix]: [{ kind: 'object', schema: DIAGNOSE_FIX }],
   [IPC.updates]: [{ kind: 'object', schema: UPDATES }],
   [IPC.migrate]: [{ kind: 'object', schema: MIGRATE }],
   [IPC.export]: [{ kind: 'object', schema: EXPORT }],
@@ -295,6 +335,14 @@ const CHANNEL_ARGS: Readonly<Record<IpcChannel, readonly ArgSpec[]>> = {
   [IPC.history]: [{ kind: 'object', schema: HISTORY }],
   [IPC.undo]: [{ kind: 'object', schema: UNDO }],
   [IPC.testboot]: [{ kind: 'object', schema: TESTBOOT }],
+  [IPC.discover]: [{ kind: 'object', schema: DISCOVER }],
+  [IPC.assistantInfo]: [],
+  [IPC.assistant]: [{ kind: 'object', schema: ASSISTANT }],
+  [IPC.sessionCancel]: [{ kind: 'object', schema: SESSION_CANCEL }],
+  [IPC.fit]: [{ kind: 'object', schema: FIT }],
+  [IPC.fitAfterSession]: [{ kind: 'object', schema: FIT_AFTER_SESSION }],
+  [IPC.tune]: [{ kind: 'object', schema: TUNE }],
+  [IPC.tuneUndoGpu]: [{ kind: 'object', schema: TUNE_UNDO_GPU }],
 };
 
 /** Every channel the main process is allowed to serve, for registration-time cross-checks. */

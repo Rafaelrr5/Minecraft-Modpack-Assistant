@@ -12,6 +12,7 @@ import type { HistoryOptions, UndoOptions, UndoRunDetail } from '../../cli/comma
 import type { ChangeHistory } from '../../core/history/types.ts';
 import type { LaunchCommandOptions, LaunchRunDetail } from '../../cli/commands/launch.ts';
 import type { DiagnoseOptions, DiagnoseRunDetail } from '../../cli/commands/diagnose.ts';
+import type { DiagnoseFixRunDetail } from '../../cli/commands/diagnose-fix.ts';
 import type { UpdatesOptions } from '../../cli/commands/updates.ts';
 import type { MigrateOptions } from '../../cli/commands/migrate.ts';
 import type { ExportOptions, ExportRunDetail } from '../../cli/commands/export.ts';
@@ -21,6 +22,18 @@ import type { KubeJsOptions, KubeJsRunDetail } from '../../cli/commands/kubejs.t
 import type { TestBootFlags } from '../../cli/commands/testboot-gate.ts';
 import type { TestBootCommandDetail, TestBootCommandOptions } from '../../cli/commands/testboot.ts';
 import type { TestBootResult } from '../../core/testboot/types.ts';
+import type { ModpackBrief } from '../../core/domain/modpack-brief.ts';
+import type { PromptKind } from '../interactive-session.ts';
+import type {
+  AfterSessionOptions,
+  FitOptions,
+  FitRunDetail,
+  TuneOptions,
+  TuneRunDetail,
+  UndoGpuOptions,
+  UndoGpuRunDetail,
+} from '../../cli/commands/fit.ts';
+import type { AfterSessionReport } from '../../core/fit/types.ts';
 import type {
   MigrationReport,
   OrchestrationResult,
@@ -60,6 +73,26 @@ export type BuildCallOptions = WithTestBootFlags<BuildOptions>;
 /** What the Install screen sends: the CLI's `InstallOptions` with the test-boot choices flattened. */
 export type InstallCallOptions = WithTestBootFlags<InstallOptions>;
 
+/**
+ * What the Explain-a-crash screen sends to look for and apply fixes (spec 0030). `pick` is the CLI's
+ * `--fix` value as text (`"1"`, `"1,3"`, `"all"`); absent = list the fixes. The test-boot choices
+ * are flat, as on Install.
+ */
+export type DiagnoseFixCallOptions = Omit<DiagnoseOptions, 'mclogs' | 'json'> &
+  TestBootFlags & {
+    readonly pick?: string;
+    readonly apply?: boolean;
+  };
+
+/**
+ * Machine fit (spec 0027). The screen checks an instance folder (or a memory figure) — sizing a mod
+ * list from the catalog stays on the Resolve screen — and gets the structured reports, never text.
+ */
+export type FitCallOptions = Omit<FitOptions, 'pack' | 'json'>;
+export type FitAfterSessionCallOptions = Omit<AfterSessionOptions, 'json'>;
+export type TuneCallOptions = Omit<TuneOptions, 'json'>;
+export type UndoGpuCallOptions = Omit<UndoGpuOptions, 'json'>;
+
 /** Options for capabilities whose structured definition is supplied by the UI (not a file path). */
 export type QuestsCallOptions = Omit<QuestsOptions, 'defPath' | 'describe'>;
 export type KubeJsCallOptions = WithTestBootFlags<Omit<KubeJsOptions, 'defPath' | 'describe' | 'questsPath'>> & {
@@ -74,6 +107,11 @@ export type KubeJsCallOptions = WithTestBootFlags<Omit<KubeJsOptions, 'defPath' 
 export type OrchestrateResultData = OrchestrationResult & OrchestrateRunDetail;
 
 export type {
+  DiagnoseFixRunDetail,
+  AfterSessionReport,
+  FitRunDetail,
+  TuneRunDetail,
+  UndoGpuRunDetail,
   DiagnoseRunDetail,
   ExportRunDetail,
   InstallRunDetail,
@@ -97,6 +135,7 @@ export const IPC = {
   install: 'mpa:install',
   launch: 'mpa:launch',
   diagnose: 'mpa:diagnose',
+  diagnoseFix: 'mpa:diagnose-fix',
   updates: 'mpa:updates',
   migrate: 'mpa:migrate',
   export: 'mpa:export',
@@ -108,11 +147,24 @@ export const IPC = {
   history: 'mpa:history',
   undo: 'mpa:undo',
   testboot: 'mpa:testboot',
+  // Conversations (spec 0022 T-0022-10): each call runs until the conversation ends; the turns
+  // travel over PROMPT_EVENT / REPLY_EVENT below, keyed by the caller's session id.
+  discover: 'mpa:discover',
+  assistantInfo: 'mpa:assistant-info',
+  assistant: 'mpa:assistant',
+  sessionCancel: 'mpa:session-cancel',
+  fit: 'mpa:fit',
+  fitAfterSession: 'mpa:fit-after-session',
+  tune: 'mpa:tune',
+  tuneUndoGpu: 'mpa:tune-undo-gpu',
 } as const;
 
 /** main → renderer streaming of capability log/progress text, keyed by a session id. */
 export const LOG_EVENT = 'mpa:log';
-/** main → renderer: an interactive capability (discover/assistant) asks the user a question. */
+/**
+ * main → renderer: an interactive capability (discover/assistant) asks the user a question.
+ * Payload: `(sessionId, prompt, kind)` — `kind` tells the screen how to present it ({@link PromptKind}).
+ */
 export const PROMPT_EVENT = 'mpa:prompt';
 /** renderer → main: the user's answer to a {@link PROMPT_EVENT}. */
 export const REPLY_EVENT = 'mpa:reply';
@@ -151,6 +203,62 @@ export type {
   UpdatesOptions,
 };
 
+// --- Conversations (spec 0022, T-0022-10) ---
+
+export type { ModpackBrief, PromptKind };
+
+/** Every conversation call carries the renderer-chosen id its turns are keyed by. */
+export interface SessionCallOptions {
+  /** Letters, digits, `-` and `_`, at most 64 characters; must not belong to a live conversation. */
+  readonly sessionId: string;
+}
+
+/** Start the Discover conversation (spec 0001). It never writes to an instance. */
+export interface DiscoverCallOptions extends SessionCallOptions {
+  readonly audienceLevel?: 'beginner' | 'expert';
+}
+
+/** What the Discover conversation produced. `brief` is set only when the user confirmed it. */
+export interface DiscoverRunDetail {
+  readonly brief?: ModpackBrief;
+  /** True when the user closed the conversation before it finished. */
+  readonly cancelled?: boolean;
+}
+
+/**
+ * What the Assistant screen shows **before** anything is sent (spec 0022 FR-7): which provider the
+ * `MPA_LLM_PROVIDER` selector would use (or none), and the plain-language reason. Reading this
+ * contacts nothing — it only looks at which keys are configured; the key itself never leaves main.
+ */
+export interface AssistantInfo {
+  /** `null` → no usable key: the session would run without a language model. */
+  readonly provider: 'nvidia' | 'google' | null;
+  /** People-facing provider name, when one is selected. */
+  readonly providerLabel?: string;
+  /** One sentence: why this provider, or why none. */
+  readonly note: string;
+}
+
+/** Start the Assistant conversation (spec 0017). `noLlm` runs it without a language model. */
+export interface AssistantCallOptions extends SessionCallOptions {
+  readonly expert?: boolean;
+  readonly instancePath?: string;
+  readonly noLlm?: boolean;
+}
+
+/** What the Assistant conversation produced (its deterministic artifacts, not the chat log). */
+export interface AssistantRunDetail {
+  /** `llm` when a language model backed the session, `deterministic` otherwise. */
+  readonly mode: 'llm' | 'deterministic';
+  readonly brief?: ModpackBrief;
+  /**
+   * True if the user pressed Confirm on a build during the session. Absent when the session was
+   * closed early — the transcript then says what happened.
+   */
+  readonly confirmedApply?: boolean;
+  readonly cancelled?: boolean;
+}
+
 /**
  * The renderer-facing surface exposed on `window.mpa` by the preload (FR-3). Mirrors
  * {@link DesktopServices} one-to-one, minus the main-process `onLog` callback — the renderer
@@ -163,6 +271,7 @@ export interface DesktopApi {
   install(options: InstallCallOptions): Promise<CapabilityResult<InstallRunDetail>>;
   launch(options: LaunchCommandOptions): Promise<CapabilityResult<LaunchRunDetail>>;
   diagnose(options: DiagnoseOptions): Promise<CapabilityResult<DiagnoseRunDetail>>;
+  diagnoseFix(options: DiagnoseFixCallOptions): Promise<CapabilityResult<DiagnoseFixRunDetail>>;
   updates(options: UpdatesOptions): Promise<CapabilityResult<UpdateReport>>;
   migrate(options: MigrateOptions): Promise<CapabilityResult<MigrationReport>>;
   export(options: ExportOptions): Promise<CapabilityResult<ExportRunDetail>>;
@@ -174,6 +283,22 @@ export interface DesktopApi {
   history(options: HistoryOptions): Promise<CapabilityResult<ChangeHistory>>;
   undo(options: UndoOptions): Promise<CapabilityResult<UndoRunDetail>>;
   testboot(options: TestBootCommandOptions): Promise<CapabilityResult<TestBootScreenDetail>>;
+  /** Run the Discover conversation; resolves when it ends (confirmed, declined or closed). */
+  discover(options: DiscoverCallOptions): Promise<CapabilityResult<DiscoverRunDetail>>;
+  /** Which language model the Assistant would use — read before anything is sent (FR-7). */
+  assistantInfo(): Promise<AssistantInfo>;
+  /** Run the Assistant conversation; resolves when it ends. */
+  assistant(options: AssistantCallOptions): Promise<CapabilityResult<AssistantRunDetail>>;
+  /** End a running conversation; its pending question is dropped. Resolves even if it already ended. */
+  cancelSession(sessionId: string): Promise<boolean>;
+  /** Answer the current question of a conversation. */
+  reply(sessionId: string, answer: string): void;
+  /** Subscribe to a conversation's questions; returns an unsubscribe function. */
+  onPrompt(handler: (sessionId: string, prompt: string, kind: PromptKind) => void): () => void;
+  fit(options: FitCallOptions): Promise<CapabilityResult<FitRunDetail>>;
+  fitAfterSession(options: FitAfterSessionCallOptions): Promise<CapabilityResult<AfterSessionReport>>;
+  tune(options: TuneCallOptions): Promise<CapabilityResult<TuneRunDetail>>;
+  tuneUndoGpu(options: UndoGpuCallOptions): Promise<CapabilityResult<UndoGpuRunDetail>>;
   /** Subscribe to streamed capability output; returns an unsubscribe function. */
   onLog(handler: (sessionId: string, text: string) => void): () => void;
 }

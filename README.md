@@ -12,7 +12,7 @@ three things worth knowing before you try it:
 | What | State | What that means in practice |
 | --- | --- | --- |
 | **The CLI** | **Usable, and the surface we stand behind** | The whole lifecycle runs from the terminal: discover → resolve → pre-flight → build → install → launch → diagnose, plus quests, KubeJS, updates, migration, export and release. Run it from a clone (`npm run cli -- …`). |
-| **The desktop app** | **Alpha — but no longer a shell** | An Electron GUI over the same core. **Fourteen** of the sixteen capabilities have a real screen (resolve, build, install, launch, diagnose, doctor, history & undo, test boot, quests, kubejs, updates, migrate, export, release); the two that need a back-and-forth conversation — **Discover** and **Assistant** — have no screen and are listed with the CLI command that does work, never offered as a dead button ([spec 0022](./specs/0022-desktop-app/spec.md)). It packages as a Windows NSIS installer, which is **not code-signed** — no certificate exists — so Windows SmartScreen warns on first run. Verify the SHA-256 checksum published with a release instead. |
+| **The desktop app** | **Alpha — but no longer a shell** | An Electron GUI over the same core. **All seventeen** capabilities have a real screen (discover, resolve, build, install, launch, diagnose, doctor, history & undo, test boot, machine fit, quests, kubejs, assistant, updates, migrate, export, release). **Discover** and **Assistant** are conversations: you answer questions on screen, the Assistant says which language model would see your messages before anything is sent, works without a key, and only writes after an on-screen Confirm ([spec 0022](./specs/0022-desktop-app/spec.md)). The two conversation screens are new and have not yet been through a full run in the app. It packages as a Windows NSIS installer, which is **not code-signed** — no certificate exists — so Windows SmartScreen warns on first run. Verify the SHA-256 checksum published with a release instead. |
 | **Playing the pack** | **Handed to a launcher, never bootstrapped by us** | `launchable` turns a pinned pack into a **Prism Launcher** instance or a **Modrinth App** `.mrpack` import, checked against the launcher's own metadata ([ADR 0009](./docs/decisions/0009-launcher-handoff-for-client-launch.md), [spec 0025](./specs/0025-launchable-handoff/spec.md)). The separate `launch` command only runs a JVM command against a game you already have — it downloads no Minecraft assets and authenticates no account ([ADR 0007](./docs/decisions/0007-local-launch-adapter.md)). You need Prism or the Modrinth App installed; we deliberately do not write a launcher. |
 
 What *is* solid regardless of maturity: **your game instance is never modified without a backup
@@ -21,8 +21,19 @@ undone exactly** (`mpa history` / `mpa undo`, [spec 0028](./specs/0028-change-hi
 turned on (`mpa testboot --consent`), a change that alters what the game loads is **kept only if the
 pack still reaches a world** in a headless test boot; otherwise nothing is written and you are told
 which mod broke it ([spec 0029](./specs/0029-test-boot-before-keep/spec.md); Fabric on Windows for
-now). That guarantee is
+now). When the game crashes, `mpa diagnose --instance <dir> --fix` turns the explanation into
+numbered fixes to the pack (the right build of a mod, a missing dependency, Java or memory settings)
+that you preview, confirm, and can undo; a fix that would remove a mod is never applied unless you
+pick it on its own ([spec 0030](./specs/0030-one-click-crash-fixes/spec.md)). That guarantee is
 enforced in code, not by convention — see the [constitution](./memory/constitution.md).
+
+**Will it run on my PC?** `mpa fit` reads this computer's memory, processor and graphics cards and
+answers *fits*, *fits if you close other programs* or *does not fit*, with the arithmetic behind it;
+the memory it suggests is never more than the PC can give, and `build` now caps it the same way.
+`mpa tune` proposes safe changes for a slow pack — memory, the heavy mods' own settings, and (with
+`--gpu`, on Windows laptops with two graphics cards) running Java on the separate card — previewed
+first, backed up, and undoable; the graphics-card change counts as confirmed only once a game session
+shows that card was used ([spec 0027](./specs/0027-machine-fit-tuning/spec.md)).
 
 Full list of what the project does not do: [Known limitations](#known-limitations).
 
@@ -219,6 +230,9 @@ npm run cli -- release --loader neoforge --mc 1.21.1 --mods create,jei --apply -
 npm run cli -- history --instance ./my-pack           # every change the assistant made, newest first (read-only)
 npm run cli -- undo --instance ./my-pack              # preview putting the pack back as it was before the newest change
 npm run cli -- undo --instance ./my-pack --apply      # undo it (backed up first; the undo itself can be undone)
+npm run cli -- fit --instance ./my-pack               # will it run on this PC? verdict + memory arithmetic (read-only)
+npm run cli -- tune --instance ./my-pack --gpu        # preview safe settings changes (add --apply to make them)
+npm run cli -- fit --after-session --instance ./my-pack  # after playing: graphics card used, startup, lag, compared with before
 ```
 
 **Loader builds:** commands resolve an omitted loader version from official metadata,
@@ -301,9 +315,9 @@ Honest state of the project, so nothing here is a surprise:
   ranges, sides, known-bad combos); it does not run the game. It separates
   *certain* from *suspected* and never claims more than the evidence supports.
 - **No published npm package yet.** Run it from a clone (`npm run cli -- …`).
-- **The desktop app (Electron, spec 0022) is an early alpha.** Twelve of its
-  fourteen capabilities have a real screen; **Discover** and **Assistant** have
-  none and are listed with the CLI command instead of a dead button. It is also
+- **The desktop app (Electron, spec 0022) is an early alpha.** All seventeen
+  capabilities have a real screen; the two conversations (**Discover**,
+  **Assistant**) are the newest and the least exercised. It is also
   **outside `npm run check`** — it has its own
   `desktop:typecheck`/`desktop:build`/`desktop:smoke` gates in CI, so a green
   `check` does not cover the GUI. The Windows installer is **unsigned** (no

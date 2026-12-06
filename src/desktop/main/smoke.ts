@@ -83,7 +83,7 @@ const RENDERER_PROBE = `(async () => {
   // itself a rendering fact — so assert on the live DOM, not on the bundle.
   const navLabels = [...document.querySelectorAll('.nav-item')].map((b) => b.textContent.trim());
   add('the app mounted', document.querySelector('.app') !== null, navLabels.length + ' nav items');
-  for (const label of ['Resolve mods', 'Build instance', 'Install jars', 'Launch', 'Diagnose crash']) {
+  for (const label of ['Discover', 'Resolve mods', 'Build instance', 'Install jars', 'Launch', 'Diagnose crash', 'Assistant']) {
     add('nav offers: ' + label, navLabels.includes(label), navLabels.join(' | ') || '(none)');
   }
 

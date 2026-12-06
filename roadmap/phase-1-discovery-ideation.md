@@ -43,7 +43,7 @@ budget*, not resolved sets.
 ## 5. Specs to be written
 
 - ✅ Seeded: [`0001-modpack-discovery`](../specs/0001-modpack-discovery/spec.md) (status:
-  planned) — the worked example proving the SDD flow end-to-end.
+  done) — the worked example proving the SDD flow end-to-end.
 
 ## 6. Dependencies
 

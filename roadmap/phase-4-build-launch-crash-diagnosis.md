@@ -85,6 +85,14 @@ runners (Phase 8). Local build/launch only here.
   **auto-routing a crash into the `0010` diagnosis** — closes the build→launch→diagnose loop (MVP
   Blocker C). **Done.** (Hosted/sandboxed runners + full client bootstrap → Phase 8;
   [ADR 0007](../docs/decisions/0007-local-launch-adapter.md).)
+- ✅ [`0030-one-click-crash-fixes`](../specs/0030-one-click-crash-fixes/spec.md): applies a `0010`
+  remediation to the pack with one confirmed choice — preview, `0029` test boot, `0028` undo
+  (`diagnose --fix`, desktop "Fix this"). **Done** — live: a fix passed a real test boot and was undone byte-for-byte.
+- 🟡 [`0027-machine-fit-tuning`](../specs/0027-machine-fit-tuning/spec.md): sizing at handoff — the
+  `-Xmx` that `build` writes is capped at what the machine can give, and `mpa fit` answers "will this
+  pack run on my PC?" with the arithmetic. **In progress** (built and tested; a real-session check of
+  the graphics-card fix and a desktop screenshot remain). Core `src/core/fit/`, adapters
+  `src/integration/machine/`.
 
 ## 6. Dependencies
 
